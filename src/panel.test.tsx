@@ -36,6 +36,7 @@ test('关闭时不允许建议；启用后才能手动请求，取消清除旧�
     'title.adopt': () => status
   } })
   const view = await mount(panel, { host })
+  await view.press({ text: '只想手动处理一条聊天？' })
   assert.equal(view.find({ text: '生成本地建议' })?.disabled, true)
   await view.press({ text: '选择本机聊天' })
   await view.select({ label: '目标聊天' }, id)

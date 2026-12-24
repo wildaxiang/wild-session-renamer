@@ -28,9 +28,10 @@ function fixture(opts: { rows?: ReturnType<typeof row>[]; reads?: unknown[]; ren
     }
     throw new Error('Unexpected CLI command')
   }
-  const host = mockHost({ settings: { enabled: true, targetChat: id, ...opts.settings } })
-  const module = { default: (api: Parameters<typeof createController>[0]) => {
+  const host = mockHost()
+  const module = { default: async (api: Parameters<typeof createController>[0]) => {
     const controller = createController(api, cli)
+    if (opts.settings?.enabled !== false) await controller.configure({ enabled: true, targetChat: id })
     api.events.on('agent.status.changed', controller.onDone)
     api.panels.handle('title.status', () => controller.status())
     api.panels.handle('title.chats', () => controller.chats())
@@ -269,6 +270,7 @@ test('取消与关闭设置挡住等待中的建议和晚到写回', async () =>
     settings: { get: async () => settings, set: async (key: string, value: unknown) => { (settings as any)[key] = value }, onDidChange: () => ({ dispose() {} }) },
     panels: { post() {} }
   } as any, cli)
+  await controller.configure({ enabled: true, targetChat: id })
   const waiting = controller.suggest()
   await new Promise(resolve => setTimeout(resolve, 0))
   await controller.cancel()

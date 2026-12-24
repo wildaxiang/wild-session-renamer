@@ -1,21 +1,24 @@
 {
   "manifestVersion": 2,
   "id": "wild-session-renamer",
-  "name": "Wild Session Renamer · 会话标题建议",
-  "version": "0.1.0",
-  "description": "仅对本机 Git 项目中指定的 Orca 原生聊天提供本地标题建议；仅经用户点击采用后改名。",
+  "name": "Wild Session Renamer · 会话自动命名",
+  "version": "0.3.0",
+  "description": "为本机 Git 项目里的 Claude 和 Codex 原生聊天自动命名。打开「会话自动命名」面板选择模板、预览或自定义。",
   "engines": { "orca": ">=1.4.321" },
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
-    "panels": [{ "id": "session-title", "title": "会话标题建议", "icon": "edit", "entry": "src/panel.tsx", "ui": "components" }],
+    "panels": [{ "id": "session-title", "title": "会话自动命名", "icon": "edit", "entry": "src/panel.tsx", "ui": "components" }],
     "events": [{ "on": "agent.status.changed" }],
     "settings": [
-      { "key": "enabled", "title": "启用标题建议", "type": "boolean", "default": false, "description": "仅为指定聊天生成本地建议，不自动写回。" },
-      { "key": "topicOnly", "title": "只保留主题", "type": "boolean", "default": false, "description": "尝试去掉「检查」「修复」等开头的动作词；主题太短时保留原短语。" },
-      { "key": "targetChat", "title": "目标 Orca 会话 ID", "type": "string", "default": "", "maxLength": 64, "description": "仅处理这一条本机 Git 项目中的原生 Claude/Codex 聊天；不处理终端或 Bot。" }
+      { "key": "automatic", "title": "自动命名新聊天", "type": "boolean", "default": false, "description": "回答后按需更新，检测到手动改名后停止。打开会话自动命名面板可预览和自定义。" },
+      { "key": "method", "title": "命名方式", "type": "string", "default": "local", "enum": ["local", "smart"], "enumLabels": ["本地规则", "智能概括"], "description": "智能概括将标题、目标、最近最多五轮问答片段与命名要求发送给所选 CLI 的模型，可能产生费用。" },
+      { "key": "provider", "title": "模型来源", "type": "string", "default": "follow", "enum": ["follow", "claude", "codex"], "enumLabels": ["跟随当前会话（推荐）", "Claude", "Codex"], "description": "仅智能模式。固定来源后，两种聊天都会发给指定工具。" },
+      { "key": "language", "title": "标题语言", "type": "string", "default": "auto", "enum": ["auto", "zh", "zh-Hant", "en", "ja", "ko", "custom"], "enumLabels": ["跟随对话语言", "简体中文", "繁體中文", "English", "日本語", "한국어", "自定义语言"], "description": "仅智能模式。自定义语言请在会话自动命名面板填写。" },
+      { "key": "template", "title": "标题模板", "type": "string", "default": "object", "enum": ["object", "natural", "action", "topic", "result", "category", "date", "custom"], "enumLabels": ["对象 · 核心事项（推荐）", "自然概括", "动作 + 主题", "极简主题", "成果导向", "分类标签", "日期 + 主题", "自定义"], "description": "自定义模板和变量请在会话自动命名面板编辑。" },
+      { "key": "length", "title": "标题长度", "type": "string", "default": "medium", "enum": ["short", "medium", "long", "auto"], "enumLabels": ["简短（6～12 字）", "适中（10～25 字）", "详细（20～36 字）", "不限偏好（最多 36 字）"] }
     ]
   },
-  "capabilities": [{ "kind": "settings:own" }, { "kind": "agent:read" }]
+  "capabilities": [{ "kind": "settings:own" }, { "kind": "agent:read" }, { "kind": "storage:own" }]
 }

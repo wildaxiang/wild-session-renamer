@@ -1,6 +1,8 @@
 import { defineCheck } from 'orca/testing'
 
 export default defineCheck({
-  off: { settings: { enabled: false, targetChat: '' } },
-  enabled: { settings: { enabled: true, targetChat: '2124d66f-aee1-4268-bfa8-4be8ccd3914e' } }
+  off: { settings: { automatic: false } },
+  automatic: { settings: { automatic: true } },
+  smart: { settings: { automatic: true, method: 'smart', language: 'zh' } },
+  custom: { settings: { automatic: true, method: 'smart', language: 'custom', template: 'custom' } }
 })
