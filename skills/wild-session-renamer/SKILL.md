@@ -1,27 +1,34 @@
 ---
 name: wild-session-renamer
-description: 手动为当前 Claude Code 或 Codex 会话拟定和确认标题；用户明确提出改名时使用。可选 Claude Code 本地 Hook 须由用户另行安装，不随 Skill 自动启用。
+description: 用户希望给当前 Claude Code 或 Codex 会话建议标题、整理会话名或确认改名时使用。仅按需执行，不自动安装 Hook。
 ---
 
 # 为当前会话命名
 
-## 边界
+## 先区分拟题和改名
 
-仅在用户要求当前会话改名时使用。不要以 `codex resume --last`、`claude --resume` 或“最近的历史文件”猜当前会话，不直接改动 JSONL 历史原文件，不调用外部模型，不需要 API key。只把用户当前请求和用户同意使用的上下文用于拟题；不要把私人会话全文发给第三方。每次只提出一个具体、可检索的中文标题（通常 10～25 字），避免邮箱、路径、密钥、人名等敏感信息。用户提供准确标题时直接采用。
+- **只要建议**：根据最初目标、后续转题和实际成果，给一个便于搜索的中文标题，通常 10～25 字。保留具体对象和必要的工具名，去掉问候、客套及临时插话，不把计划说成已完成。不要执行脚本或改名。
+- **要求改名但没给标题**：先给出建议，确认后再写。已有明确标题且用户要求采用时，授权只覆盖当前会话。不能覆盖用户已有的固定命名规则；不要同时操作外部终端标签或 Orca 聊天。
+- 不把路径、人名、邮箱、凭据或私密细节写进建议。只使用用户同意使用的上下文，不另调模型，不直接编辑历史文件，不用最近修改时间或 `resume --last` 猜测会话身份。
 
-自动 Hook 与此 Skill 独立：此 Skill 本身不会监听会话。切勿在未获明确安装授权时修改全局配置；仓库脚本自带 `install/uninstall` 仅在用户单独请求时使用。Hook 仅在能从会话历史确认首轮且尚无自定义标题时对单行短任务提供局部规则标题；历史未及时写入或无法核实则跳过。它不会理解后续话题变化，不要宣传为智能持续改名。
+## Claude Code
 
-## Claude Code 手动路径
+最简单的做法是给用户一条可复制的 `/rename 标题`，由用户在交互界面执行。不要把它当作 Shell 命令，也不要替用户向输入框发送命令。
 
-1. 从当前 Skill 上下文取得 `${CLAUDE_SESSION_ID}`，无法取得时请用户在会话内直接输入 `/rename 标题`，**不要**猜测 ID。确认项目工作目录准确且 SDK 可用；在 Skill 的目录执行 `npm install` 安装本地依赖（不需 API key），不得修改全局 Hook 或现有 SDK 环境。
-2. 若用户已明确请求改名并给出标题，授权只覆盖本次当前会话。使用项目内 `scripts/claude-rename.mjs --session-id "${CLAUDE_SESSION_ID}" --directory "$PWD" --title '标题'`；运行前须确保 shell 的 `PWD` 确为当前会话项目目录。建议使用绝对脚本路径，避免改变工作目录。
-3. SDK 发现当前存在 `customTitle`（含人为、Hook 和 AI 自动命名，无法可靠区分来源）时，脚本默认拒绝覆盖；展示当前名称，询问用户是否覆盖。用户明确同意后原样传 `--replace-title '当前完整标题'`，脚本会重新检查标题未变化。若用户只要保留手动名称，直接停止。
-4. 只有脚本返回写后校验成功时才说已改名。若 SDK 未安装或不适用，也可指导用户自行输入 Claude Code 内置 `/rename 标题`，不代替用户往会话输入框发送斜杠命令。
+如需代为写回，且用户已同意，使用 Skill 目录中的 Node.js 脚本：
 
-## Codex 手动路径
+1. 确认当前会话 ID、Skill 目录与项目目录。`${CLAUDE_SESSION_ID}`、`${CLAUDE_SKILL_DIR}` 是 Claude Code 加载 Skill 时的替换值，不要假设它们是 Shell 环境变量。若没有替换、目录不符、宿主不明确或有其他命名机制接管，停止并提供手动路径。
+2. 仅 SDK 写回需要安装依赖。先确认用户同意安装，在独立的 Skill 副本执行 `npm ci --ignore-scripts --prefix "${CLAUDE_SKILL_DIR}"`，不要切换当前项目目录，不要在 Orca 插件包内装依赖。
+3. 确认 `$PWD` 是当前会话所属项目，运行 `node "${CLAUDE_SKILL_DIR}/scripts/claude-rename.mjs" --session-id "${CLAUDE_SESSION_ID}" --directory "$PWD" --title '标题'`。示例中的标题是占位符；实际传参须安全引用，不能把标题拼成 Shell 代码。
+4. 已有 `customTitle` 时无法区分手动、自动或 Hook 设置的标题。遇到拒绝覆盖，先确认用户同意替换当前完整标题，再传入 `--replace-title '当前完整标题'`。若标题已经变化，停止并重新确认。只有 SDK 写后读回相同标题时才说已改名；不要声称外部标签同步。
 
-Codex 当前对话可由用户在交互界面输入 `/rename 标题`；这是最稳妥的官方路径。若代理在宿主提供了**明确且已验证**的当前线程命名工具，可在用户确认覆盖既有名称后调用并核对返回。不要把 `/rename` 当作可在普通 shell 中执行的命令；不要从 CODEX_THREAD_ID 缺失时猜会话，也不要写 Codex 历史原文件。没有可用工具时给出可直接复制的 `/rename 标题`，如实告知需用户执行，不能说已完成。
+## Codex CLI
+
+给用户一条可复制的 `/rename 标题`，请用户在当前交互会话执行。不要运行 Claude 脚本、猜测线程 ID 或编辑 Codex 历史。未核实写回时只能说给出了建议。
 
 ## 可选 Claude Code Hook
 
-仅在用户明确要求安装后，按仓库 `scripts/claude-hook-config.mjs install --config /绝对路径/settings.json` 安装；卸载使用同路径的 `uninstall`。安装器只增删其自身的 UserPromptSubmit 命令组，保留已有 Hook；动手前展示配置目标与备份方案，不能以本 Skill 调用视为授权。想得到分析会话后续内容的自动命名，需要另行设计并验证，当前 Hook 不提供此功能。
+安装 Skill 不等于授权修改配置。仅在单独要求安装时，检查是否已有命名 Hook，先向用户说明目标配置和备份方式。如已存在自动命名机制，不要重复安装。
+
+- 安装：`node "${CLAUDE_SKILL_DIR}/scripts/claude-hook-config.mjs" install --config /绝对路径/settings.json`。卸载把 `install` 换成 `uninstall`，应在移动或删除 Skill 之前执行。仅适用于普通 JSON 文件，重启会话生效。
+- 安装器管理自己的 `SessionStart` 和 `UserPromptSubmit` 命令。新会话启动时在 Claude 配置目录的 `wild-session-renamer/` 下写一次性空标记，首次提交即消费；恢复、已有自定义标题、附件和无法核实的情况跳过。仅首条明确的中文短任务会直接命名，不跟踪后续话题，不需要 SDK 或额外 API Key。

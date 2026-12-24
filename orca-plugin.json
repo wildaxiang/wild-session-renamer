@@ -12,7 +12,8 @@
     "panels": [{ "id": "session-title", "title": "会话标题建议", "icon": "edit", "entry": "src/panel.tsx", "ui": "components" }],
     "events": [{ "on": "agent.status.changed" }],
     "settings": [
-      { "key": "enabled", "title": "启用按需建议", "type": "boolean", "default": false, "description": "默认关闭；启用后只在目标会话回答结束时读取正文并在本地生成建议，不自动写回。" },
+      { "key": "enabled", "title": "启用标题建议", "type": "boolean", "default": false, "description": "仅为指定聊天生成本地建议，不自动写回。" },
+      { "key": "topicOnly", "title": "只保留主题", "type": "boolean", "default": false, "description": "尝试去掉「检查」「修复」等开头的动作词；主题太短时保留原短语。" },
       { "key": "targetChat", "title": "目标 Orca 会话 ID", "type": "string", "default": "", "maxLength": 64, "description": "仅处理这一条本机 Git 项目中的原生 Claude/Codex 聊天；不处理终端或 Bot。" }
     ]
   },
