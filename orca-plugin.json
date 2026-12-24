@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 2,
+  "id": "wild-session-renamer",
+  "name": "Wild Session Renamer · 会话标题建议",
+  "version": "0.1.0",
+  "description": "仅对本机 Git 项目中指定的 Orca 原生聊天提供本地标题建议；仅经用户点击采用后改名。",
+  "engines": { "orca": ">=1.4.321" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [{ "id": "session-title", "title": "会话标题建议", "icon": "edit", "entry": "src/panel.tsx", "ui": "components" }],
+    "events": [{ "on": "agent.status.changed" }],
+    "settings": [
+      { "key": "enabled", "title": "启用按需建议", "type": "boolean", "default": false, "description": "默认关闭；启用后只在目标会话回答结束时读取正文并在本地生成建议，不自动写回。" },
+      { "key": "targetChat", "title": "目标 Orca 会话 ID", "type": "string", "default": "", "maxLength": 64, "description": "仅处理这一条本机 Git 项目中的原生 Claude/Codex 聊天；不处理终端或 Bot。" }
+    ]
+  },
+  "capabilities": [{ "kind": "settings:own" }, { "kind": "agent:read" }]
+}
