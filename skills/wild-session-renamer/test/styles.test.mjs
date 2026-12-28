@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decide, modelPreference } from '../scripts/naming.mjs';
-import { choices, defaults, dateLabel, fieldNames, preferences, preview } from '../scripts/styles.mjs';
+import { decide, modelPreference, tryStyle, fitTitle } from '../scripts/naming.mjs';
+import { choices, defaults, dateLabel, fieldNames, preferences, preview, titleLanguage, lengthRange } from '../scripts/styles.mjs';
 import { automaticOptions, updateHooks } from '../scripts/claude-hook-config.mjs';
 import { isolatedTitle } from '../scripts/codex.mjs';
 
@@ -18,12 +18,32 @@ const answer = (_, p) => JSON.stringify(Object.fromEntries(fieldNames(p).map(k =
 test('八种模板在本地拼接，保留旧版中点格式、日期、分类和组合变量', async () => {
   const expected = { object: 'Orca 会话自动命名插件 · 新版安装与旧版移除', natural: '会话插件迁移', action: '迁移会话插件', topic: '会话命名',
     result: '已完成插件迁移', category: '[开发] 会话插件迁移', date: `${dateLabel()} 会话插件迁移`, custom: '[开发] Demo · 会话命名迁移' };
-  for (const template of Object.keys(choices.template)) {
+  for (const template of Object.keys(expected)) {
     const p = { ...smart, template, pattern: '[{category}] {project} · {topic}{action}' };
     assert.equal(await decide(snapshot, p, undefined, answer), expected[template]);
     assert.ok(await decide(snapshot, { ...p, method: 'local' }, undefined, () => assert.fail()));
   }
   assert.equal(dateLabel(new Date(2026, 0, 2)), '01-02');
+});
+
+test('自定义格式涵盖预设字段，括号和分类/日期由代码拼接，缺少成果不编造', async () => {
+  const configs = {
+    middle: 'Orca 会话自动命名插件 · 新版安装与旧版移除',
+    bracket: 'Orca 会话自动命名插件（新版安装与旧版移除）',
+    dash: '新版安装与旧版移除 — Orca 会话自动命名插件',
+    simple: '会话命名',
+    category: '开发 · Orca 会话自动命名插件 · 新版安装与旧版移除',
+    dated: `${dateLabel()} · 会话命名`,
+    outcome: 'Orca 会话自动命名插件 · 已完成插件迁移',
+  };
+  for (const [format, title] of Object.entries(configs)) {
+    const p = { ...smart, template: 'format', format, length: 'long' };
+    assert.equal(await decide(snapshot, p, undefined, answer), title);
+  }
+  assert.equal(await decide({ ...snapshot, messages: [{ role: 'user', text: '请帮我检查登录页布局' }, { role: 'assistant', text: '还未检查。' }] },
+    { template: 'format', format: 'outcome' }), null);
+  assert.equal(await decide(snapshot, { ...smart, template: 'format', format: 'bracket' }, undefined,
+    () => JSON.stringify({ object: 'Orca 插件', summary: '新版安装', title: '注入的错误格式' })), null);
 });
 
 test('跟随源工具或显式指定；失败只回退本地，不切换服务、不把项目元数据发给模型', async () => {
@@ -49,18 +69,66 @@ test('KEEP、无效字段、敏感内容和被取消的请求不触发本地改�
   assert.equal(await decide({ ...snapshot, messages: [snapshot.messages[0], {role: 'assistant', text: '还没有做'}] }, { template: 'result' }), null);
 });
 
-test('语言、四档长度和额外要求影响预览或生成参数，非法配置拒绝', async () => {
+test('五种预设共用一条示例，按界面语言、标题语言和标题长度联动', () => {
+  assert.deepEqual(Object.keys(choices.template), ['object','natural','topic','category','date','format']);
+  for (const language in choices.language) for (const length in choices.length) for (const template in choices.template) {
+    const p = { ...defaults, ...smart, template, length, language };
+    const title = preview(p, 'en');
+    assert.equal(!!title, true);
+    assert.ok(!title.includes('{'), title);
+  }
+  assert.equal(preview({ ...defaults, method: 'smart' }, 'zh'), 'Orca 插件 · 新版安装与旧版移除');
+  assert.equal(preview({ ...defaults, method: 'smart' }, 'en'), 'Orca · Plugin migration');
+  assert.equal(preview({ ...defaults, method: 'smart', language: 'zh-Hant', template: 'topic' }, 'en'), 'Orca 自動命名外掛');
+});
+
+test('自定义要求只影响自定义模式，试用只传虚构内容且不伪造回退预览', async () => {
+  const styleText = '保留产品名，以中点分隔。\n例：Orca 插件 · 版本迁移';
+  const p = preferences({ ...smart, template: 'free', styleText });
+  assert.equal(modelPreference(p).guidance, styleText);
+  assert.equal(modelPreference({ ...p, template: 'object' }).guidance, '');
+  assert.throws(() => preferences({ ...p, styleText: '账号 person@example.org' }));
+  let input;
+  const testResult = await tryStyle(p, 'codex', undefined, (context, options) => {
+    input = { context, options };
+    return JSON.stringify({ title: '周末骑行 · 路线规划与安全清单' });
+  });
+  assert.equal(input.options.provider, 'codex');
+  assert.match(input.context.goal, /骑行/);
+  assert.equal(testResult.title, '周末骑行 · 路线规划与安全清单');
+  assert.equal((await tryStyle(p, 'claude', undefined, () => { throw new Error(); })).title, null);
+  await assert.rejects(tryStyle({ ...p, provider: 'claude' }, 'codex'));
+  await assert.rejects(tryStyle({ ...p, method: 'local' }, 'claude'));
+  assert.equal(await decide(snapshot, { ...p, styleText: '' }, undefined, () => assert.fail()), null);
+});
+
+test('只对超长标题去冗余，不丢否定、不截词、不追加模型调用', async () => {
+  assert.equal(fitTitle('关于登录页面 · 进行优化', 'short'), '登录页面 · 优化');
+  assert.equal(fitTitle('关于登录页 · 未完成修复', 'short'), '登录页 · 未完成修复');
+  assert.equal(fitTitle('关于非常长的唯一专用产品名称与功能问题', 'short'), null);
+  assert.equal(fitTitle('关于产品命名', 'medium'), '关于产品命名');
+  assert.equal(fitTitle('Update Orca title plugin', 'short'), 'Update Orca title plugin');
+  assert.equal(fitTitle('Update the Orca automatic title plugin settings', 'short'), null);
+  assert.equal(modelPreference({ ...defaults, language: 'auto' }, 'Fix login button').length, '建议 4～8 个单词，保留完整产品名称');
+  assert.equal(modelPreference({ ...defaults, language: 'auto' }, '检查登录按钮').length, '建议 10～25 字，保留完整产品名称');
+  assert.deepEqual(lengthRange(titleLanguage('auto', 'ブログを修正'), 'short'), [6, 14]);
+  let calls = 0;
+  const title = await decide(snapshot, { ...smart, length: 'short' }, undefined, () => { calls++; return '{"object":"关于登录页面","summary":"进行优化"}'; });
+  assert.equal(title, '登录页面 · 优化'); assert.equal(calls, 1);
+});
+
+test('语言、长度和额外要求影响预览或生成参数，非法配置拒绝', async () => {
   const guidance = '保留产品名';
   for (const language of Object.keys(choices.language)) {
     const p = preferences({ ...smart, language, customLanguage: 'Español', guidance });
     assert.equal(modelPreference(p).language, language === 'custom' ? 'Español' : choices.language[language]);
     assert.equal(modelPreference(p).guidance, guidance);
-    assert.ok(preview(p));
+    assert.ok(preview(p, 'en'));
   }
   for (const length of Object.keys(choices.length)) {
     const p = { ...defaults, ...smart, length };
     assert.equal(!!await decide(snapshot, p, undefined, answer), length !== 'short');
-    assert.ok(preview(p));
+    assert.ok(preview(p, 'en'));
   }
   for (const pattern of ['{bad}', '{topic}{', '{date}', '{project}', '{object}\n{action}', '$(run) {topic}']) assert.throws(() => preferences({ pattern }));
 });

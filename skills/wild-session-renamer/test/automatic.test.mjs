@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { handle } from '../scripts/automatic.mjs';
+import { claudeTitleSource, handle } from '../scripts/automatic.mjs';
 import { automaticOptions, updateConfig } from '../scripts/claude-hook-config.mjs';
 import { contextFor, decide } from '../scripts/naming.mjs';
 import { codexSession } from '../scripts/codex.mjs';
@@ -33,9 +33,59 @@ test('原标题等于完整首句时可精简；本地规则不会被上一轮�
   messages[1].text = '说明在 /home/example/demo 中';
   assert.equal(await decide({ messages, title: text }, {}), '登录页布局 · 检查');
   assert.equal(await decide({ messages, title: text }, { template: 'topic' }), '登录页布局');
-  assert.equal(await decide({ messages, title: text }, { method: 'smart', host: 'claude' }, undefined, () => assert.fail()), null);
+  const filtered = contextFor(messages, text);
+  assert.equal(filtered.turns.length, 1);
+  assert.equal(filtered.goal, text);
+  assert.equal(JSON.stringify(filtered).includes('/home/example'), false);
+  assert.equal(contextFor([...messages, ...pair('请核对密码')], text), null);
+  const flagged = [...pair('旧任务不应出现在目标里'), ...pair('检查公众号选题')];
+  flagged[1].text = '第一轮很长的回答'.repeat(500) + '隐私';
+  assert.deepEqual(contextFor(flagged, ''), { goal: '检查公众号选题', title: '', turns: [{user:'检查公众号选题',assistant:'处理完成'}] });
+  flagged[3].text = '本轮有敏感线索：密钥';
+  assert.equal(contextFor(flagged, ''), null);
   assert.equal(await decide({ messages: pair('检查一下'), title: '' }, {}), null);
   assert.equal(await decide({ messages: pair('检查登录页布局'), title: '修复登录页布局' }, {}), null);
+});
+
+test('问句后接两字追问：两轮回复含本机路径，保留安全提问，不发送任何回答或猜测成果', async () => {
+  const messages = [...pair('为什么没有收到月度报表'), ...pair('排查')];
+  messages[1].text = '已检查路径 /home/example/weekly notes/a.txt';
+  messages[3].text = '前文'.repeat(340) + ' ~/example/report.md';
+  const snapshot = { agent: 'claude', title: '', messages };
+  const calls = [];
+  const title = await decide(snapshot, {method:'smart'}, undefined, data => {
+    calls.push(data); return JSON.stringify({object:'月度报表', summary:'缺失原因排查'});
+  });
+  assert.equal(title, '月度报表 · 缺失原因排查');
+  assert.deepEqual(calls, [{goal:messages[0].text, title:'', turns:[{ user:messages[0].text, assistant:'' }, { user:'排查', assistant:'' }]}]);
+  assert.equal(await decide(snapshot, {}), title);
+  assert.equal(await decide(snapshot, { method:'smart',template:'format',format:'outcome' }, undefined, () => calls.push('unexpected')), null);
+  for (const extra of [' 密钥', ' user@example.org', ' 1234567', ' https://example.org']) {
+    messages[3].text = '/home/example/notes' + extra;
+    assert.equal(await decide(snapshot, {method:'smart'}, undefined, () => calls.push('unexpected')), null);
+  }
+  assert.equal(calls.length, 1);
+});
+
+test('Claude SDK 的 customTitle 与 ai-title 相同时可接管；同名手改、错会话和坏记录受保护', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'wsr-source-'));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const id = randomUUID(), uuid = randomUUID(), title = '登录页检查';
+  const config = join(dir, 'settings.json'), root = join(dir, 'projects', 'example');
+  mkdirSync(root, { recursive: true });
+  const input = { session_id: id, transcript_path: join(root, `${id}.jsonl`) };
+  const source = () => claudeTitleSource(input, config, title, uuid);
+  const message = { type: 'assistant', sessionId: id, uuid };
+  const ai = { type: 'ai-title', sessionId: id, aiTitle: title };
+  const manual = { type: 'custom-title', sessionId: id, customTitle: title };
+  const seed = (...rows) => writeFileSync(input.transcript_path, [message, ...rows].map(r => JSON.stringify(r)).join('\n'));
+  seed(ai, ai); assert.equal(source(), 'auto');
+  assert.equal(claudeTitleSource(input, config, title, randomUUID()), 'unknown');
+  seed(ai, manual, ai); assert.equal(source(), 'custom');
+  seed(ai, { ...manual, customTitle: '手工名称' }); assert.equal(source(), 'unknown');
+  seed({ ...ai, sessionId: randomUUID() }); assert.equal(source(), 'unknown');
+  seed(); assert.equal(source(), 'unknown');
+  writeFileSync(input.transcript_path, '{'); assert.equal(source(), 'unknown');
 });
 
 function fixture(t, host, flags = '') {
@@ -53,22 +103,36 @@ function fixture(t, host, flags = '') {
   const writes = [];
   const adapter = { read: async () => structuredClone(snapshot), write: async title => { writes.push(title); snapshot.title = title; } };
   const start = (source = 'startup', session_title) => handle({ ...common, hook_event_name: 'SessionStart', source, session_title }, opts, adapter);
-  async function submit(prompt) {
+  async function submit(prompt, reply = '处理完成') {
     const turn = randomUUID();
     const payload = { ...common, [host === 'claude' ? 'prompt_id' : 'turn_id']: turn };
     await handle({ ...payload, hook_event_name: 'UserPromptSubmit', prompt }, opts, adapter);
     snapshot.messages.push(...pair(prompt));
+    snapshot.messages.at(-1).text = reply;
     snapshot.revision = turn;
-    return model => handle({ ...payload, hook_event_name: 'Stop', last_assistant_message: '处理完成' }, opts, adapter, model);
+    return model => handle({ ...payload, hook_event_name: 'Stop', last_assistant_message: reply }, opts, adapter, model);
   }
   function uninstall() {
     assert.equal(updateConfig(path, 'uninstall', opts), true);
     assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), existing);
   }
-  return { start, submit, uninstall, snapshot, writes, path, adapter };
+  return { start, submit, uninstall, snapshot, writes, path, adapter,
+    status: () => JSON.parse(readFileSync(join(cwd, 'wild-session-renamer', `${host}-${id}.json`))).status };
 }
 
 for (const host of ['claude', 'codex']) {
+  test(`${host} 区分隐私过滤、模型保留与无效返回，并允许后续有效问答命名`, async t => {
+    const f = fixture(t, host, 'smart');
+    await f.start();
+    await (await f.submit('检查报表', '已找到密钥'))(() => 'KEEP');
+    assert.equal(f.status(), 'filtered');
+    await (await f.submit('检查周报', '文件：/home/demo/report.txt'))(() => 'KEEP');
+    assert.equal(f.status(), 'keep');
+    await (await f.submit('检查日报'))(() => '格式不合格');
+    assert.equal(f.status(), 'invalid-response');
+    await (await f.submit('检查月报', '文件：/home/demo/report.txt'))(() => JSON.stringify({object:'月报',summary:'生成检查'}));
+    assert.equal(f.status(), 'renamed'); assert.deepEqual(f.writes, ['月报 · 生成检查']);
+  });
   test(`${host} 一次启用后问候转题、恢复、去重与手动接管`, async t => {
     const f = fixture(t, host);
     await f.start();
@@ -130,6 +194,15 @@ test('Codex 只读同一线程的已完成轮次，忽略工具和思考，拒�
     ] }] };
   const adapter = codexSession(async () => ({ thread }), input);
   assert.deepEqual((await adapter.read()).messages, pair('检查登录页布局'));
+  const prior = { id: randomUUID(), status: 'completed', items: [
+    { type: 'userMessage', content: [{ type: 'image' }] }, { type: 'agentMessage', text: '旧附件不可见' }
+  ] };
+  thread.turns.unshift(prior);
+  assert.deepEqual((await adapter.read()).messages, pair('检查登录页布局'));
+  thread.turns.shift();
+  thread.turns[0].items[0].content.push({ type: 'image' });
+  assert.equal(await adapter.read(), null);
+  thread.turns[0].items[0].content.pop();
   delete thread.name;
   assert.equal(await adapter.read(), null);
   thread.name = null;

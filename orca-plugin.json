@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "wild-session-renamer",
   "name": "Wild Session Renamer · 会话自动命名",
-  "version": "0.3.0",
-  "description": "为本机 Git 项目里的 Claude 和 Codex 原生聊天自动命名。打开「会话自动命名」面板选择模板、预览或自定义。",
+  "version": "0.7.2",
+  "description": "一个开关管理本机 Claude 和 Codex 的原生聊天与单窗格终端标签，无需 Git。升级沿用现有命名方式；AI 模式会发送问答片段，可能消耗额度。",
   "engines": { "orca": ">=1.4.321" },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -12,12 +12,7 @@
     "panels": [{ "id": "session-title", "title": "会话自动命名", "icon": "edit", "entry": "src/panel.tsx", "ui": "components" }],
     "events": [{ "on": "agent.status.changed" }],
     "settings": [
-      { "key": "automatic", "title": "自动命名新聊天", "type": "boolean", "default": false, "description": "回答后按需更新，检测到手动改名后停止。打开会话自动命名面板可预览和自定义。" },
-      { "key": "method", "title": "命名方式", "type": "string", "default": "local", "enum": ["local", "smart"], "enumLabels": ["本地规则", "智能概括"], "description": "智能概括将标题、目标、最近最多五轮问答片段与命名要求发送给所选 CLI 的模型，可能产生费用。" },
-      { "key": "provider", "title": "模型来源", "type": "string", "default": "follow", "enum": ["follow", "claude", "codex"], "enumLabels": ["跟随当前会话（推荐）", "Claude", "Codex"], "description": "仅智能模式。固定来源后，两种聊天都会发给指定工具。" },
-      { "key": "language", "title": "标题语言", "type": "string", "default": "auto", "enum": ["auto", "zh", "zh-Hant", "en", "ja", "ko", "custom"], "enumLabels": ["跟随对话语言", "简体中文", "繁體中文", "English", "日本語", "한국어", "自定义语言"], "description": "仅智能模式。自定义语言请在会话自动命名面板填写。" },
-      { "key": "template", "title": "标题模板", "type": "string", "default": "object", "enum": ["object", "natural", "action", "topic", "result", "category", "date", "custom"], "enumLabels": ["对象 · 核心事项（推荐）", "自然概括", "动作 + 主题", "极简主题", "成果导向", "分类标签", "日期 + 主题", "自定义"], "description": "自定义模板和变量请在会话自动命名面板编辑。" },
-      { "key": "length", "title": "标题长度", "type": "string", "default": "medium", "enum": ["short", "medium", "long", "auto"], "enumLabels": ["简短（6～12 字）", "适中（10～25 字）", "详细（20～36 字）", "不限偏好（最多 36 字）"] }
+      { "key": "automatic", "title": "自动命名新聊天", "type": "boolean", "default": false, "description": "回答后按需更新，手动改名后停止。请在「会话自动命名」侧栏选择命名方式、语言和样式。" }
     ]
   },
   "capabilities": [{ "kind": "settings:own" }, { "kind": "agent:read" }, { "kind": "storage:own" }]

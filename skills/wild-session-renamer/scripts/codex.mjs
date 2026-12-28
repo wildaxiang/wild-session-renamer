@@ -42,7 +42,7 @@ export async function withCodex(run, { cwd = tmpdir(), signal = undefined } = {}
     } finally { clearTimeout(timer); pending = null; }
   };
   try {
-    await rpc('initialize', { clientInfo: { name: 'wild_session_renamer', version: '0.3.0' }, capabilities: { experimentalApi: true } });
+    await rpc('initialize', { clientInfo: { name: 'wild_session_renamer', version: '0.7.2' }, capabilities: { experimentalApi: true } });
     send({ method: 'initialized' });
     return await run(rpc);
   } finally { lines.close(); child.stdin.end(); child.kill(); }
@@ -77,12 +77,18 @@ export function codexSession(rpc, input) {
           realpathSync(thread.cwd) !== realpathSync(input.cwd) || !thread.path ||
           (input.transcript_path && realpathSync(input.transcript_path) !== realpathSync(thread.path))) return null;
       const last = thread.turns.at(-1);
-      if (!last || last.id !== input.turn_id || last.error || last.status !== 'completed') return null;
+      if (!last || last.id !== input.turn_id || last.error || last.status !== 'completed' ||
+          !last.items.some(item => item.type === 'userMessage') ||
+          !last.items.some(item => item.type === 'agentMessage' && item.phase !== 'commentary' && item.text?.trim())) return null;
       const messages = [];
       for (const turn of thread.turns) {
+        if (turn.status !== 'completed' || turn.error) continue;
+        if (turn.items.some(item => item.type === 'userMessage' && item.content.some(part => part.type !== 'text'))) {
+          if (turn === last) return null;
+          continue;
+        }
         for (const item of turn.items) {
           if (item.type === 'userMessage') {
-            if (item.content.some(part => part.type !== 'text')) return null;
             messages.push({ role: 'user', text: item.content.map(part => part.text).join('') });
           } else if (item.type === 'agentMessage' && item.phase !== 'commentary') {
             messages.push({ role: 'assistant', text: item.text });
