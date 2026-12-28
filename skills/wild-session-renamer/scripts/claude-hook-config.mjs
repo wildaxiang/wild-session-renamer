@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, renameSync, lstatSync, existsSync, realpat
 import { dirname, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaults, preferences } from './styles.mjs';
+import { randomUUID } from 'node:crypto';
 
 const script = realpathSync(new URL('./claude-hook.mjs', import.meta.url));
 const quote = text => `'${text.replaceAll("'", "'\\''")}'`;
@@ -13,8 +14,10 @@ const own = hook => typeof hook?.command === 'string' &&
 
 const automatic = realpathSync(new URL('./automatic.mjs', import.meta.url));
 
-export function automaticOptions(host, config, flags = '') {
+export function automaticOptions(host, config, flags = '', entry = automatic) {
   if (!['claude', 'codex'].includes(host) || !isAbsolute(config)) throw new Error('请指定正确的宿主和配置路径');
+  const orcaOnly = flags === 'orca';
+  if (orcaOnly) flags = '';
   const encoded = typeof flags === 'string' && flags.startsWith('v3:');
   let values = flags;
   if (encoded) values = JSON.parse(Buffer.from(flags.slice(3), 'base64url').toString());
@@ -31,13 +34,27 @@ export function automaticOptions(host, config, flags = '') {
   if (!values || typeof values !== 'object' || Array.isArray(values) || Object.keys(values).some(k => !Object.hasOwn(defaults, k))) throw new Error('偏好字段无效');
   const prefs = preferences(values);
   if (prefs.language === 'custom' && !prefs.customLanguage) throw new Error('请填写自定义语言');
+  if (prefs.template === 'free' && (prefs.method !== 'smart' || !prefs.styleText.trim())) throw new Error('自定义样式需要 AI 智能命名和一个参考标题或要求');
   const marker = `# wild-session-renamer:${host}:auto-v2`;
   // 固定字符集避免模板、引号及用户偏好被 Shell 解释，编码不是加密。
-  const arg = `v3:${Buffer.from(JSON.stringify(prefs)).toString('base64url')}`;
-  return { host, config, marker, ...prefs,
-    command: `node ${quote(automatic)} ${host} ${quote(config)} ${quote(arg)} ${marker}` };
+  // 旧版已安装命令没有 styleText。保持原参数，避免升级脚本后配置核验失配。
+  const arg = encoded && /^v3:[\w-]+$/u.test(flags) ? flags : `v3:${Buffer.from(JSON.stringify(prefs)).toString('base64url')}`;
+  return { host, config, marker, orcaOnly, ...prefs,
+    command: `node ${quote(entry)} ${host} ${quote(config)} ${quote(orcaOnly ? 'orca' : arg)} ${marker}` };
 }
 
+// 仅在明确要求迁移时，为识别出的旧脚本加环境分流。保留独立终端的原命令及异步设置。
+const previousTitle = '/usr/bin/python3 -I "$HOME/.claude/hooks/session-title/title.py"';
+const oldRoute = `if [ -z "\${ORCA_TERMINAL_HANDLE:-}\${ORCA_STRUCTURED_SESSION:-}" ] && [ "\${CLAUDE_CODE_ENTRYPOINT:-}" != orca ]; then ${previousTitle}; fi`;
+export function isLegacyUpgrade(settings, options) {
+  if (options.host !== 'claude' || !options.orcaOnly) return false;
+  return ['SessionStart','UserPromptSubmit','Stop'].every(event => {
+    const commands = (settings.hooks?.[event] || []).flatMap(group => group.hooks || []).map(h => h.command);
+    return commands.includes(options.command) && commands.includes(oldRoute);
+  });
+}
+// 首次接入之前不撤掉旧方案。明确停用后文件仍存在，不能借停用恢复旧的模型调用。
+const routedTitle = `if [ ! -f "$HOME/.config/wild-session-renamer/orca.json" ] || { [ -z "\${ORCA_TERMINAL_HANDLE:-}\${ORCA_STRUCTURED_SESSION:-}" ] && [ "\${CLAUDE_CODE_ENTRYPOINT:-}" != orca ]; }; then ${previousTitle}; fi`;
 export function updateHooks(settings, action, options) {
   if (!['install', 'uninstall'].includes(action)) throw new Error('只接受 install / uninstall');
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('配置格式不是对象');
@@ -51,7 +68,15 @@ export function updateHooks(settings, action, options) {
     if (!Array.isArray(groups)) throw new Error(`已有 ${event} 配置无效`);
     const remaining = groups.flatMap(group => {
       if (!Array.isArray(group?.hooks)) return [group];
-      if (action === 'install' && group.hooks.some(h => !matches(h) && (own(h) ||
+      const route = options?.host === 'claude' && (options.orcaOnly || action === 'uninstall');
+      if (route) {
+        group = { ...group, hooks: group.hooks.map(h => {
+          if (action === 'install' && (h.command === oldRoute || options.migrate && h.command === previousTitle)) return { ...h, command: routedTitle };
+          if (action === 'uninstall' && [routedTitle, oldRoute].includes(h.command)) return { ...h, command: previousTitle };
+          return h;
+        }) };
+      }
+      if (action === 'install' && group.hooks.some(h => !matches(h) && !(route && h?.command === routedTitle) && (own(h) ||
         /# wild-session-renamer:claude:auto-v2|session-title\/title\.py|session-naming\.py|oil[-_]codex[-_]title|claude-rename\b/iu.test(h?.command || '')))) {
         throw new Error('检测到其他命名 Hook，未改配置。请先核对、备份并停用旧模式');
       }
@@ -87,6 +112,12 @@ export function updateConfig(path, action, options) {
     const current = lstatSync(path, { throwIfNoEntry: false });
     if (current?.ino !== previousStat?.ino || (current && (!current.isFile() || current.mode !== previousStat.mode || readFileSync(path, 'utf8') !== previous))) {
       throw new Error('配置在写入期间已变化，请检查后重试');
+    }
+    if (options?.backup && previousStat) {
+      const backup = `${path}.wsr-${randomUUID()}.bak`;
+      writeFileSync(backup, previous, { flag: 'wx', mode: 0o600 });
+      options.backup(backup);
+      if (readFileSync(path, 'utf8') !== previous) throw new Error('备份期间配置发生变化，未覆盖');
     }
     renameSync(staging, path);
   } catch (error) {

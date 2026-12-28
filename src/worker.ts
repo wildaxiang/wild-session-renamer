@@ -1,53 +1,22 @@
 import { createAutomatic, automaticKeys, HistoryPending, InspectionError, type AutoKey } from './automatic'
-import { executable as findCli } from '../skills/wild-session-renamer/scripts/cli.mjs'
-import { digest, safeTitle } from '../skills/wild-session-renamer/scripts/naming.mjs'
-import { preferences, validPreference, privateText } from '../skills/wild-session-renamer/scripts/styles.mjs'
+import { hookOwner, orcaCli, publishOptions, selector, workspace } from '../skills/wild-session-renamer/scripts/orca.mjs'
+import { createTerminals } from './terminals'
+import { digest, safeTitle, tryStyle, generate } from '../skills/wild-session-renamer/scripts/naming.mjs'
+import { defaults, preferences, validPreference, privateText } from '../skills/wild-session-renamer/scripts/styles.mjs'
 export { safeTitle }
 import type { OrcaWorkerApi } from 'orca/worker'
-import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import type { Adoption, Config, Snapshot, Suggestion } from './protocol'
+import type { Adoption, Config, Snapshot, Suggestion, Trial } from './protocol'
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PRIVATE = /密码|口令|密钥|验证码|身份证|手机号|隐私|私密|保密|机密|token|secret|password|api[ _-]?key|bearer|sk-[a-z0-9]{8,}|ghp-|https?:\/\/|[\w.+-]+@[\w.-]+|(?:\/Users\/|\/home\/|\/Volumes\/|~\/)[^\s]+|\d{6,}/i
 const EXCLUDED = /[\p{C}<>`=$#{}|\\]/u
-const MAX_OUTPUT = 1024 * 1024
 
 type Row = { orcaSessionId: string; kind: string; agent: string; state?: string; title?: string; workspace?: string; updatedAt?: number; hostId?: string; worktreeId?: string }
 type Entry = { kind: string; role?: string; text?: string }
 type Cli = (args: string[], signal?: AbortSignal) => Promise<unknown>
 
-// 不拼接 shell，不记录对话。按字节限流，最后统一解码，避免截断跨块的中文字符。
-export const runCli: Cli = (args, signal) => new Promise((resolve, reject) => {
-  const executable = process.env.ORCA_CLI_COMMAND || findCli(process.platform === 'linux' ? 'orca-ide' : 'orca')
-  const child = spawn(executable, [...args, '--json'], { stdio: ['ignore', 'pipe', 'ignore'], signal })
-  const chunks: Buffer[] = []
-  let bytes = 0, done = false
-  const finish = (error?: Error, value?: unknown) => {
-    if (done) return
-    done = true
-    clearTimeout(timer)
-    if (error) reject(error)
-    else resolve(value)
-  }
-  const timer = setTimeout(() => { child.kill(); finish(new Error('CLI 超时，结果未知')) }, 10000)
-  child.stdout.on('data', (chunk: Buffer) => {
-    if (done) return
-    bytes += chunk.length
-    if (bytes > MAX_OUTPUT) { child.kill(); finish(new Error('CLI 返回内容过长')); return }
-    chunks.push(chunk)
-  })
-  child.on('error', () => finish(new Error('无法运行 Orca CLI')))
-  child.on('close', (code) => {
-    if (done) return
-    if (code !== 0) return finish(new Error('Orca CLI 拒绝或未完成操作'))
-    try {
-      const response = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-      if (response.ok !== true) throw new Error('Orca CLI 返回失败')
-      finish(undefined, response.result)
-    } catch { finish(new Error('Orca CLI 返回格式异常')) }
-  })
-})
+export const runCli: Cli = orcaCli
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -55,8 +24,7 @@ function object(value: unknown): Record<string, unknown> {
 
 function eligibleChat(row: Row): boolean {
   return row?.kind === 'chat' && (row.agent === 'claude' || row.agent === 'codex') &&
-    row.hostId === 'local' && typeof row.worktreeId === 'string' && !row.worktreeId.startsWith('folder:') &&
-    row.worktreeId.includes('::/') && !!row.workspace && ID.test(row.orcaSessionId)
+    row.hostId === 'local' && !!selector(row.worktreeId) && !!row.workspace && ID.test(row.orcaSessionId)
 }
 
 export function chatIdFromPane(paneKey: string): string | null {
@@ -88,38 +56,61 @@ export function localSuggestion(messages: { role: string; text: string }[], curr
   return title !== currentTitle ? title : null
 }
 
-export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
+export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = generate,
+  integration = { owner: hookOwner, publish: publishOptions }) {
   let serial = 0
   let active: AbortController | null = null
   let queued: string | null = null
   let pending: (Suggestion & { fingerprint: string; updatedAt?: number; rawTitle?: string; worktreeId?: string; topicOnly: boolean }) | null = null
-  let notice = '自动模式只处理启用后首次观察到完整首轮的新聊天。'
+  let notice = ''
+  let issue = ''
+  let lastEvent = ''
+  const record = (key: string) => {
+    lastEvent = key
+    void publish().catch(() => {})
+  }
+  const uiOptions = ['auto', 'zh', 'zh-Hant', 'en', 'ja', 'ko']
+  let trial: AbortController | null = null
   let configQueue: Promise<unknown> = Promise.resolve()
   let configVersion = 0
 
   // 单条手动建议只在本次面板使用期间有效，不继承旧版本保存的目标 ID。
   let single = { enabled: false, targetChat: '', topicOnly: false }
-  const customKeys = new Set(['pattern', 'guidance', 'customLanguage'])
   const config = async () => {
     const values = await api.settings.get()
-    const custom = object(await api.storage?.get('title-style'))
-    const { pattern, guidance, customLanguage } = custom
-    // 不把 0.2 的 smart 授权外推给其他提供方；新版须明确选择智能模式。
-    const prefs = preferences({ ...values, pattern, guidance, customLanguage })
-    return { ...prefs, ...single, enabled: single.enabled && values.automatic !== true, automatic: values.automatic === true }
+    // 旧版分散在设置和存储中的偏好继续可读。新版把整组偏好一次保存，避免切换时出现中间状态。
+    const saved = object(await api.storage?.get('title-style'))
+    const prefs = preferences({ ...values, ...saved })
+    // 旧版未改动的默认变量组合与「结构化」等价，不显示多余的旧样式选项。
+    if (prefs.template === 'custom' && prefs.pattern === defaults.pattern && saved.template === undefined) prefs.template = 'object'
+    const uiLanguage = typeof saved.uiLanguage === 'string' && uiOptions.includes(saved.uiLanguage) ? saved.uiLanguage : 'auto'
+    const firstRun = values.automatic !== true && !values.method && !Object.keys(saved).length && !single.enabled
+    return { ...prefs, uiLanguage, firstRun, extended: saved.extended === true, ...single, enabled: single.enabled && values.automatic !== true, automatic: values.automatic === true }
   }
   const snapshot = async (): Promise<Snapshot> => {
     const settings = await config()
     const suggestion = settings.enabled && pending?.id === settings.targetChat && pending.topicOnly === settings.topicOnly ? {
       id: pending.id, revision: pending.revision, title: pending.title, currentTitle: pending.currentTitle, source: pending.source
     } : null
-    return { ...settings, busy: !!active, suggestion, notice }
+    return { ...settings, busy: !!active, suggestion, notice, issue, lastEvent }
   }
   const publish = async () => { api.panels.post('title.changed', await snapshot()) }
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined
+  const showSaved = (message = 'saved') => {
+    clearTimeout(noticeTimer)
+    notice = message
+    noticeTimer = setTimeout(() => {
+      // 新的操作结果或错误可能已经替换了保存提示。
+      if (notice !== message) return
+      notice = ''
+      void publish().catch(() => {})
+    }, 2000)
+  }
   const cancel = () => {
     serial++
     queued = null
     active?.abort()
+    trial?.abort()
     active = null
     pending = null
   }
@@ -128,7 +119,13 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
     const result = object(await cli(['agent', 'show', `orca_session_id:${id}`], signal))
     if (result.orcaSessionId !== id || result.kind !== 'chat' || !Array.isArray(result.places) || result.places.length !== 1) throw new InspectionError('无法唯一定位聊天，已跳过。')
     const row = result.places[0] as Row
-    if (!eligibleChat(row) || row.orcaSessionId !== id) throw new InspectionError('非受支持的本机 Git 项目原生聊天，已跳过。')
+    if (!eligibleChat(row) || row.orcaSessionId !== id) throw new InspectionError('unsupported')
+    if (row.worktreeId?.startsWith('folder:')) {
+      if (!(await config()).extended) throw new InspectionError('scopeLimited')
+      const scope = await workspace((args: string[]) => cli(args, signal), row.worktreeId, row as any)
+      if (!scope) throw new InspectionError('protectedChat')
+      if (scope.bot && integration.owner(row.agent) === 'other') throw new InspectionError('otherOwner')
+    }
     return row
   }
   const inspect = async (id: string, signal: AbortSignal, automatic = false) => {
@@ -156,12 +153,26 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
     if (next && ticket === serial) void suggest(next).catch(() => {})
   }
   const binding = (row: Row) => digest([row.agent, row.worktreeId, row.workspace])
+  const settingsForAuto = async () => {
+    const values = await config()
+    return { automatic: values.automatic, extended: values.extended, ...preferences(values) }
+  }
+  const report = (message: string) => {
+    if (message.startsWith('ready:')) {
+      if (issue !== 'invalidResponse' && issue !== `${message.slice(6)}Offline`) return
+      message = ''
+    }
+    if (issue === message) return
+    issue = message
+    void publish().catch(() => {})
+  }
+  const terminals = createTerminals({ cli, settings: settingsForAuto, storage: api.storage, model, owner: integration.owner, record, report })
   const auto = createAutomatic({
-    settings: config, storage: api.storage,
+    settings: settingsForAuto, storage: api.storage, model, record, report,
     async inspect(id, signal) {
       const { row, fingerprint, messages, limited } = await inspect(id, signal, true).catch(error => {
         if (error instanceof HistoryPending || error instanceof InspectionError) throw error
-        throw new InspectionError('未能读取聊天，请检查 Orca CLI 和工作区状态。')
+        throw new InspectionError('readFailed')
       })
       if (row.title !== null && typeof row.title !== 'string') throw new InspectionError('无法识别标题字段，已跳过。')
       return { agent: row.agent, project: row.workspace, title: row.title || '', revision: digest([fingerprint, row.updatedAt]), binding: binding(row), limited, messages }
@@ -171,23 +182,39 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
       if (result.applied !== true || signal.aborted) return false
       const confirmed = await show(id, signal)
       return confirmed.title === title && binding(confirmed) === expected
-    },
-    report(message) { notice = message; void publish() }
+    }
   })
-  const onDone = (event: { state: string; paneKey: string; terminalId?: string; mainAgent?: { outcome?: string } }) => {
-    if (event.terminalId || !event.paneKey || !['working', 'done'].includes(event.state)) return
+  const bridge = async () => {
+    const p = await settingsForAuto()
+    if (cli === runCli && p.extended) integration.publish(p.automatic, p, p.extended)
+  }
+  // 升级与休眠重启后重新发布已授权的偏好，未授权时不创建联动文件。
+  async function restoreBridge() {
+    await configQueue
+    await bridge().catch(() => report('storageError'))
+  }
+  const onDone = (event: { state: string; paneKey: string; workspaceId?: string | null; sessionId?: string; terminalId?: string; mainAgent?: { outcome?: string } }) => {
+    if (!event.paneKey || !['working', 'done'].includes(event.state)) return
     if (event.state === 'done' && event.mainAgent?.outcome && event.mainAgent.outcome !== 'success') return
     const id = chatIdFromPane(event.paneKey)
-    if (!id) return
-    void auto.event(id, event.state).catch(() => {})
+    if (!id) {
+      if (event.workspaceId) void terminals.event({ workspaceId: event.workspaceId, paneKey: event.paneKey }, event.state)?.catch(() => report('readFailed'))
+      return
+    }
+    if (event.terminalId) return
+    void auto.event(id, event.state).catch(() => report('storageError'))
     if (event.state === 'done') void suggest(id).catch(() => {})
   }
   api.settings.onDidChange(({ key }) => {
     if (automaticKeys.some(k => k === key)) {
       auto.reset()
-      if (key === 'automatic') single.enabled = false
+      if (key === 'automatic') {
+        terminals.reset()
+        single.enabled = false
+        void bridge().catch(() => report('storageError'))
+      }
       cancel()
-      notice = '设置已保存。'
+      showSaved()
       void publish()
     }
   })
@@ -203,23 +230,23 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
     }
     const ticket = ++serial
     active = new AbortController()
-    notice = '正在本地核对指定聊天。'
+    notice = 'loading'
     void publish()
     try {
       const { row, messages, fingerprint } = await inspect(id, active.signal)
       if (await stillAllowed(ticket, id, settings.topicOnly)) {
         if (pending?.id === id && pending.fingerprint === fingerprint && pending.rawTitle === row.title &&
             pending.updatedAt === row.updatedAt && pending.source === row.agent && pending.worktreeId === row.worktreeId && pending.topicOnly === settings.topicOnly) {
-          notice = '聊天没有变化，保留上次建议。'
+          notice = ''
         } else {
           const title = localSuggestion(messages, row.title || '', settings.topicOnly)
           pending = title ? { id, revision: randomUUID(), title, currentTitle: row.title || '', rawTitle: row.title,
             source: row.agent as 'claude' | 'codex', fingerprint, updatedAt: row.updatedAt, worktreeId: row.worktreeId, topicOnly: settings.topicOnly } : null
-          notice = title ? '请核对原标题和建议，确认后再采用。' : '没有适合的新建议，原标题不变。'
+          notice = title ? '' : 'noSuggestion'
         }
       }
     } catch {
-      if (ticket === serial) { pending = null; notice = '未取得完整、安全的问答。请检查聊天是否已回答、是否含敏感信息，或检查 CLI 权限。' }
+      if (ticket === serial) { pending = null; notice = 'readFailed' }
     } finally { await finish(ticket) }
     return snapshot()
   }
@@ -227,16 +254,16 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
   async function adopt(input: Adoption): Promise<Snapshot> {
     if (active || !pending) return snapshot()
     if (input?.id !== pending.id || input.revision !== pending.revision) {
-      notice = '建议已更新，请重新核对后采用。'
+      notice = 'stale'
       return snapshot()
     }
     const title = safeTitle(input.title)
-    if (!title) { notice = '标题须为 4～36 字，且不能包含路径、链接或敏感线索。'; return snapshot() }
+    if (!title) { notice = 'invalidTitle'; return snapshot() }
     const expected = pending
     const ticket = ++serial
     active = new AbortController()
     const signal = active.signal
-    notice = '采用前正在复核设置、标题与聊天内容。'
+    notice = 'loading'
     void publish()
     let submitted = false
     try {
@@ -251,9 +278,9 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
       if (signal.aborted || result.applied !== true) throw new Error('未确认写回')
       const updated = await show(expected.id, signal)
       if (updated.title !== title || updated.agent !== expected.source || updated.worktreeId !== expected.worktreeId) throw new Error('未确认新标题')
-      if (ticket === serial) notice = '已采用标题并读回确认。'
+      if (ticket === serial) notice = 'applied'
     } catch {
-      if (ticket === serial) notice = submitted ? '写回结果未知，请在 Orca 核对标题。不会自动重试。' : '标题、设置或聊天已变化，或无法核实。旧建议作废，未改名。'
+      if (ticket === serial) notice = submitted ? 'uncertain' : 'stale'
     } finally {
       if (ticket === serial) pending = null
       await finish(ticket)
@@ -261,38 +288,94 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
     return snapshot()
   }
 
+  async function savePreference(key: AutoKey | 'uiLanguage' | 'extended' | 'reset' | 'start', value?: string | boolean) {
+    if (key !== 'uiLanguage') { auto.reset(); terminals.reset(); cancel() }
+    const write = async () => {
+      const current = await config()
+      const extended = key === 'extended' ? value === true : key === 'start' || current.extended
+      // 撤销授权时先使旧桥接失效，避免迟到的终端任务写回。
+      if (cli === runCli && current.extended && key !== 'uiLanguage') integration.publish(false, defaults, false)
+      if (key === 'automatic') {
+        single.enabled = false
+        if (!value) await api.storage.set('title-style', { ...preferences(current), uiLanguage: current.uiLanguage, extended })
+        await api.settings.set(key, value === true)
+      } else if (key === 'start') {
+        if (!current.firstRun || (value !== 'smart' && value !== 'local')) throw new Error('初始化状态已改变')
+        await api.storage.set('title-style', { ...defaults, method: value, uiLanguage: 'auto', extended })
+        try { await api.settings.set('automatic', true) }
+        catch (error) {
+          await api.storage.delete('title-style')
+          throw error
+        }
+      } else {
+        const reset = key === 'reset'
+        // 仅沿用已同意的调用范围。指定单一工具不代表同意发送到另一个服务。
+        const next = reset ? { ...defaults, method: current.method, provider: current.method === 'smart' ? current.provider : 'follow' }
+          : preferences({ ...current, [key]: value })
+        if (next.method === 'local' && next.template === 'free') next.template = 'object'
+        if (key === 'template' && next.template === 'free' && !next.styleText) next.styleText = next.guidance
+        if (key === 'template') next.guidance = ''
+        const uiLanguage = reset ? 'auto' : key === 'uiLanguage' ? String(value) : current.uiLanguage
+        await api.storage.set('title-style', { ...next, uiLanguage, extended })
+        if (key !== 'uiLanguage') { auto.reset(); terminals.reset() }
+      }
+      if (key !== 'uiLanguage' && extended) await bridge()
+      if (['reset', 'method', 'provider', 'automatic', 'extended'].includes(key)) { issue = ''; lastEvent = '' }
+      showSaved(key === 'reset' ? 'restored' : undefined)
+    }
+    const operation = configQueue.then(write)
+    configQueue = operation.catch(() => {})
+    await operation
+    return snapshot()
+  }
+
   return {
-    onDone, status: snapshot, suggest, adopt,
-    async preference({ key, value }: { key: AutoKey; value: boolean | string }): Promise<Snapshot> {
+    onDone, status: snapshot, suggest, adopt, restoreBridge,
+    reset: () => savePreference('reset'),
+    start: (method: 'local' | 'smart') => savePreference('start', method),
+    async tryTitle(input: Trial) {
+      if (trial) throw new Error('正在试用')
+      const job = new AbortController()
+      trial = job
+      try {
+        await configQueue
+        const p = await config()
+        if (job.signal.aborted || !p.automatic || !input || input.styleText !== p.styleText || input.language !== p.language ||
+          input.customLanguage !== p.customLanguage || input.length !== p.length) throw new Error('请等待设置保存后再试')
+        return await tryStyle(p, input.provider, job.signal, model)
+      } finally { trial = null }
+    },
+    async preference({ key, value }: { key: AutoKey | 'uiLanguage' | 'extended'; value: boolean | string }): Promise<Snapshot> {
+      if (key === 'extended') {
+        if (typeof value !== 'boolean') throw new Error('无效的命名范围')
+        return savePreference(key, value)
+      }
+      if (key === 'uiLanguage') {
+        if (typeof value !== 'string' || !uiOptions.includes(value)) throw new Error('无效的界面语言')
+        return savePreference(key, value)
+      }
       if (!automaticKeys.includes(key) || (key === 'automatic' ? typeof value !== 'boolean' : !validPreference(key, value))) {
         throw new Error('无效的命名偏好')
       }
-      auto.reset()
-      cancel()
-      const write = async () => {
-        if (key === 'automatic') single.enabled = false
-        if (customKeys.has(key)) {
-          const { pattern, guidance, customLanguage } = await config()
-          await api.storage.set('title-style', { pattern, guidance, customLanguage, [key]: value })
-          auto.reset()
-        } else await api.settings.set(key, value)
-        notice = key === 'automatic' ? value ? '自动命名已启用，请像平常一样新建聊天。' : '自动命名已关闭。' : '已保存，下轮回答后生效。'
-      }
-      const operation = configQueue.then(write)
-      configQueue = operation.catch(() => {})
-      await operation
-      return snapshot()
+      return savePreference(key, value)
     },
     async chats() {
       const result = object(await cli(['agent', 'list']))
       if (!Array.isArray(result.agents)) throw new Error('无法确认会话列表')
-      return (result.agents as Row[]).filter(eligibleChat).slice(0, 30)
-        .map(row => ({ id: row.orcaSessionId, title: row.title || '未命名会话', source: row.agent as 'claude' | 'codex' }))
+      const rows = (result.agents as Row[]).filter(eligibleChat).slice(0, 30)
+      const checked = []
+      for (const row of rows) {
+        if (row.worktreeId?.startsWith('folder:')) {
+          try { await show(row.orcaSessionId, new AbortController().signal) } catch { continue }
+        }
+        checked.push({ id: row.orcaSessionId, title: row.title || '未命名会话', source: row.agent as 'claude' | 'codex' })
+      }
+      return checked
     },
     async configure(input: Config): Promise<Snapshot> {
       const targetChat = typeof input?.targetChat === 'string' ? input.targetChat.trim() : ''
       if (typeof input?.enabled !== 'boolean' || (input.enabled && !ID.test(targetChat))) {
-        notice = '请先选择聊天，或输入完整的 Orca 会话 UUID。'
+        notice = 'chooseChat'
         return snapshot()
       }
       cancel()
@@ -301,7 +384,7 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
         if ((await config()).automatic || version !== configVersion) return
         single = { enabled: input.enabled, targetChat: ID.test(targetChat) ? targetChat : '',
           topicOnly: typeof input.topicOnly === 'boolean' ? input.topicOnly : single.topicOnly }
-        notice = input.enabled ? '已启用；可立即生成建议，或等待下一次回答。' : '已关闭。已提交的改名无法撤回，请在 Orca 核对。'
+        notice = ''
       }
       const operation = configQueue.then(write)
       configQueue = operation.catch(() => {})
@@ -311,7 +394,7 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
     async cancel(): Promise<Snapshot> {
       const wasBusy = !!active
       cancel()
-      notice = wasBusy ? '已停止等待。已提交的改名无法撤回，请在 Orca 核对。' : '已取消，旧建议已清除。'
+      notice = wasBusy ? 'uncertain' : ''
       await publish()
       return snapshot()
     }
@@ -320,9 +403,13 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli) {
 
 export default function activate(api: OrcaWorkerApi): void {
   const controller = createController(api)
+  void controller.restoreBridge()
   api.events.on('agent.status.changed', controller.onDone)
   api.panels.handle('title.preference', input => controller.preference(input))
   api.panels.handle('title.status', () => controller.status())
+  api.panels.handle('title.reset', () => controller.reset())
+  api.panels.handle('title.start', input => controller.start(input.method))
+  api.panels.handle('title.try', input => controller.tryTitle(input))
   api.panels.handle('title.chats', () => controller.chats())
   api.panels.handle('title.configure', (input) => controller.configure(input))
   api.panels.handle('title.suggest', () => controller.suggest())

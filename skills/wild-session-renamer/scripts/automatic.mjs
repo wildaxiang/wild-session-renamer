@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { decide, digest, skipPrompt, uuid } from './naming.mjs';
 import { codexSession, withCodex } from './codex.mjs';
+import { bridgeOptions, bridgeState, orcaCli, pluginActive, terminalOf, terminalScope, renameTab } from './orca.mjs';
 
 function claudeSession(sdk, input) {
   const id = input.session_id, dir = realpathSync(input.cwd);
@@ -22,7 +23,7 @@ function claudeSession(sdk, input) {
           content.filter(part => part.type === 'text').map(part => part.text).join('\n') : '';
         if (text.trim()) messages.push({ role: row.type, text });
       }
-      return { title: info.customTitle ?? '', revision: rows.at(-1)?.uuid, messages };
+      return { title: info.customTitle ?? '', summary: info.summary, revision: rows.at(-1)?.uuid, messages };
     },
     write: title => sdk.renameSession(id, title, { dir }),
   };
@@ -42,12 +43,22 @@ function save(path, state) {
 }
 
 // 仅来自本次安装后的新会话可获得管理权。恢复时只能延续已有记录，不能补领旧会话。
-export async function handle(input, options, adapter, model) {
+export async function handle(input, options, adapter, model, runtime = {}) {
   const { host, config } = options;
+  const env = runtime.env || process.env;
+  const cli = runtime.cli || orcaCli;
+  const panel = () => (runtime.options || bridgeOptions)();
+  const orcaTerminal = !!env.ORCA_TERMINAL_HANDLE;
+  // 明确关闭、损坏或不兼容的面板不能回落到另一套可能外发的模型设置。
+  const linked = orcaTerminal && (options.orcaOnly || (runtime.options ? !!panel() : bridgeState() !== 'missing'));
+  const ref = linked ? { handle: env.ORCA_TERMINAL_HANDLE, workspaceId: env.ORCA_WORKTREE_ID || env.ORCA_WORKSPACE_ID,
+    tabId: env.ORCA_TAB_ID, agent: host } : null;
+  if (options.orcaOnly && !ref || ref && !panel()) return;
+  if (ref && (!ref.tabId || !ref.workspaceId || !/^term_[\w-]+$/u.test(ref.handle))) return;
   const id = input?.session_id, event = input?.hook_event_name;
   if (!['claude', 'codex'].includes(host) || !uuid.test(id) || !isAbsolute(config) || !isAbsolute(input.cwd || '') ||
-      input.agent_id || input.agent_type || input.subagent || input.stop_hook_active || process.env.WILD_RENAMER_CHILD ||
-      process.env.ORCA_STRUCTURED_SESSION === '1' || process.env.CLAUDE_CODE_ENTRYPOINT === 'orca') return;
+      input.agent_id || input.agent_type || input.subagent || input.stop_hook_active || env.WILD_RENAMER_CHILD ||
+      env.ORCA_STRUCTURED_SESSION === '1' || !ref && env.CLAUDE_CODE_ENTRYPOINT === 'orca') return;
   const dir = join(dirname(config), 'wild-session-renamer');
   const path = join(dir, `${host}-${id}.json`);
   const installed = () => {
@@ -62,10 +73,10 @@ export async function handle(input, options, adapter, model) {
   const cwd = digest(realpathSync(input.cwd));
   const live = input.session_title;
   if (!state) {
-    if (event === 'SessionStart' && input.source === 'startup' && !live) save(path, { cwd, owned: '', status: 'new' });
+    if (event === 'SessionStart' && input.source === 'startup' && !live) save(path, { cwd, owned: '', status: 'new', terminal: ref ? digest(ref) : null });
     return;
   }
-  if (state.cwd !== cwd || state.locked) return;
+  if (state.cwd !== cwd || state.locked || (state.terminal ?? null) !== (ref ? digest(ref) : null)) return;
   if (event === 'SessionStart' || event === 'UserPromptSubmit') {
     if (live && live !== state.owned && live !== state.displayed) {
       save(path, { cwd, locked: true, status: 'manual' });
@@ -95,6 +106,9 @@ export async function handle(input, options, adapter, model) {
   const lock = `${path}.${state.nonce}.lock`;
   try { writeFileSync(lock, '', { flag: 'wx', mode: 0o600 }); } catch { return; }
   async function processTurn(session) {
+    const prefs = ref ? panel() : options;
+    const allowed = () => current() && (!ref || digest(panel()) === digest(prefs));
+    if (ref && (!prefs || !pluginActive(await cli(['plugin','list'])))) return update({ status: 'paused' });
     let before;
     // 宿主的历史可能稍晚于 Stop 持久化。
     for (const delay of [0, 150, 400, 900, 1500]) {
@@ -109,20 +123,53 @@ export async function handle(input, options, adapter, model) {
     }
     if (!before || !current()) return update({ status: 'unverified' });
     if (before.title !== state.owned) return update({ locked: true, status: 'manual' });
+    let tab;
+    if (ref) {
+      // 终端事件可能晚于 Stop。只重读状态，不重试改名。
+      for (const ms of [0, 300, 800, 1600]) {
+        if (ms) await wait(ms);
+        if (!allowed()) return;
+        tab = await terminalOf(cli, ref);
+        if (tab?.state === 'done') break;
+      }
+      if (!tab || tab.state !== 'done' || !await terminalScope(cli, tab)) return update({ status: 'unverified' });
+      if (state.tabBinding && state.tabBinding !== tab.binding) return update({ status: 'stale' });
+      // 未被接管的终端须能从同一原生会话核实原标题。不要覆盖外部固定标签。
+      const prompts = before.messages.filter(m => m.role === 'user' && !/^\s*[<!/]/u.test(m.text));
+      const initial = ['', before.summary, prompts[0]?.text, prompts.at(-1)?.text];
+      if (state.tabTitle ? tab.title !== state.tabTitle : !initial.includes(tab.title)) return update({ locked: true, status: 'manual' });
+      const history = await cli(['agent','read',`orca_session_id:${tab.id}`,'--limit','100']);
+      const user = history.entries?.findLast(m => m.kind === 'message' && m.role === 'user');
+      if (history.orcaSessionId !== tab.id || history.agent !== host || history.kind !== 'terminal' || history.state !== 'done' ||
+          !user?.text || digest(user.text.trim()) !== state.prompt) return update({ status: 'unverified' });
+    }
+    if (!allowed()) return;
     update({ status: 'evaluating' });
     let fallback = false;
-    const title = await decide({ ...before, project: basename(realpathSync(input.cwd)) }, options, undefined, model, message => { if (message.includes('回退')) fallback = true; });
+    const title = await decide({ ...before, agent: host, project: basename(realpathSync(input.cwd)) }, prefs, undefined, model, message => { if (message.includes('回退')) fallback = true; });
     if (!title) return update({ status: 'keep', fallback });
-    if (!current()) return;
+    if (!allowed()) return;
     const fresh = await session.read();
     if (fresh && fresh.title !== state.owned) return update({ locked: true, status: 'manual' });
-    if (!fresh || digest(fresh) !== digest(before) || !current()) return update({ status: 'stale' });
+    if (!fresh || digest(fresh) !== digest(before) || !allowed()) return update({ status: 'stale' });
+    if (tab) {
+      if (!pluginActive(await cli(['plugin','list'])) || !await terminalScope(cli, tab)) return update({ status: 'paused' });
+      const check = await terminalOf(cli, tab);
+      if (check?.binding !== tab.binding || check.state !== 'done' || !allowed()) return update({ status: 'stale' });
+      if (check.title !== tab.title) return update({ locked: true, status: 'manual' });
+    }
     try {
       await session.write(title);
       const after = await session.read();
       if (after?.title !== title) return update({ locked: true, status: 'unconfirmed' });
     } catch { return update({ locked: true, status: 'unconfirmed' }); }
-    update({ owned: title, status: 'renamed', fallback });
+    if (tab) {
+      try {
+        const live = await terminalOf(cli, tab);
+        if (live?.binding !== tab.binding || !allowed() || live.title !== title && !await renameTab(cli, tab, title, allowed)) throw new Error();
+      } catch { return update({ owned: title, locked: true, status: 'tab-unconfirmed' }); }
+    }
+    update({ owned: title, status: 'renamed', fallback, ...(tab ? { tabBinding: tab.binding, tabTitle: title } : {}) });
   }
   try {
     if (!current() || load(path).last === state.turn) return;

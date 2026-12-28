@@ -2,7 +2,7 @@ import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
 
 const id = '2124d66f-aee1-4268-bfa8-4be8ccd3914e'
-const base = { enabled: false, targetChat: '', busy: false, suggestion: null, notice: '默认关闭' }
+const base = { enabled: false, targetChat: '', busy: false, suggestion: null, notice: '' }
 
 test('重复状态通知不冲掉用户手改，换一轮后使用新候选', async () => {
   const suggestion = { id, revision: 'one', title: '检查登录页布局', currentTitle: '你好', source: 'claude' as const }
@@ -12,7 +12,7 @@ test('重复状态通知不冲掉用户手改，换一轮后使用新候选', as
     'title.status': () => status,
     'title.adopt': input => { saved.push(`${input.revision}:${input.title}`); return status }
   } })
-  const view = await mount(panel, { host })
+  const view = await mount(panel, { host, locale: 'zh-CN' })
   await view.type({ label: '采用前可调整标题' }, '登录页面布局评估', { replace: true })
   await view.post('title.changed', { ...status, busy: true })
   await view.post('title.changed', status)
@@ -35,7 +35,7 @@ test('关闭时不允许建议；启用后才能手动请求，取消清除旧�
     'title.cancel': () => (status = { ...status, suggestion: null }),
     'title.adopt': () => status
   } })
-  const view = await mount(panel, { host })
+  const view = await mount(panel, { host, locale: 'zh-CN' })
   await view.press({ text: '只想手动处理一条聊天？' })
   assert.equal(view.find({ text: '生成本地建议' })?.disabled, true)
   await view.press({ text: '选择本机聊天' })

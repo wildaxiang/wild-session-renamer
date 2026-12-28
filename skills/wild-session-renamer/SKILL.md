@@ -1,78 +1,62 @@
 ---
 name: wild-session-renamer
-description: 为 Claude Code 或 Codex CLI 一次性配置多轮自动命名，检查、调整或停用命名 Hook；也可按需为当前对话拟题或手动改名。不在普通聊天中反复调用。
+description: 安装、调整、检查或停用 Claude Code 和 Codex 的自动命名，或同步 Orca 终端标签和 CLI 历史；也可按需给当前会话拟题。不要每轮调用。
 ---
 
 # 会话自动命名
 
-先区分用户是在询问、配置自动命名，还是只想给这一条会话起名。只询问时不改配置。**Skill 管理配置，三个 Hook 在后台执行命名**。配置完成后不用逐轮调用 Skill、发送 `/rename` 或要求采纳。
+询问使用方式时先解释，不改配置。明确要自动命名时才安装。用户用自己的语言提出需求即可，不要求写 JSON。Skill 负责一次配置，不需要每次采纳或反复执行命令。
 
-## 启用自动命名
+## 安装
 
-1. 确定宿主及授权范围。仅处理用户要求的工具。Orca 原生聊天使用独立插件，不能再为同一聊天安装 CLI 命名机制。不要自动安装到所有 CLI 或批量改旧会话。
-2. 核对来源、Node.js、宿主版本与目标目录。下表为默认路径；Claude 设置了 `CLAUDE_CONFIG_DIR` 时替换 `~/.claude`，Codex 设置了 `CODEX_HOME` 时替换 `~/.codex`，不改变 `~/.agents`。从设置中只提取是否存在命名冲突等必要结论，不打印原始命令、配置、凭据或会话正文。
+先区分当前入口。仅安装用户要求的宿主，不自动给所有工具安装。不要猜测最近会话，不批量修改历史，不向交互输入框代打命令。
 
-   | 宿主参数 | 独立 Skill 目录 | 要修改的用户配置 |
-   | --- | --- | --- |
-   | `claude` | `~/.claude/skills/wild-session-renamer` | `~/.claude/settings.json` |
-   | `codex` | `~/.agents/skills/wild-session-renamer` | `~/.codex/hooks.json` |
+- 仅使用 Orca 原生聊天或标签：用 Orca 插件。核对来源和权限，让用户亲自批准受信任的代码。升级时先在面板确认文件夹和终端范围。不要同时给原生聊天装命名 Hook。
+- 独立 Claude Code 或 Codex：不需要 Orca。对应参数为 `claude` 或 `codex`。独立安装检测到已连接的 Orca 面板后，Orca 内跟随插件偏好。
+- 只需要同步 Orca 终端的 CLI 历史与标签：插件面板启用文件夹和终端后，为对应宿主运行 `install claude orca` 或 `install codex orca`，不接管独立终端。
 
-3. 安装 Skill 不等于授权修改用户级 Hook。用户明确要求自动命名后，说明对应配置、需要的依赖和作用范围。先确认目标没有冲突的命名 Hook，给已有配置做用户私有的本地备份。遇到来源不明的同名目录、其他命名机制、符号链接或损坏配置就停，不覆盖、不绕过宿主信任、不删除其他 Hook。
-4. 从源码安装时，将 `skills/wild-session-renamer` **整个目录**复制到选定的新目录。已安装则核对实际路径与内容，不重复复制。以下命令中的 `$skill` 代表已核实的独立 Skill 绝对路径，执行前在同一 Shell 赋值，不要假设存在这个环境变量。不要在插件包或用户当前项目里装依赖。
-5. 按宿主执行其中一组。默认使用本地规则，不额外调用模型。Claude 使用官方 SDK 读写本地会话，Codex 通过 `codex app-server` 读写持久化线程，无须 Claude SDK。
+确认允许修改用户级配置。Claude 使用 `~/.claude/settings.json`（或 `CLAUDE_CONFIG_DIR`）及其 `skills/wild-session-renamer`，需要 npm 安装锁定版本的 SDK。Codex 使用 `~/.codex/hooks.json`（或 `CODEX_HOME`）和 `~/.agents/skills/wild-session-renamer`。需要 Node.js 22+。先核实下载来源，勿在插件包内直接安装依赖。
 
-**Claude Code**
+在解压后包含本文件的目录运行，或将 `$skill` 设为已核对的 Skill 绝对路径；不假设该环境变量存在。按当前工具只选一行：
 
 ```sh
-skill="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/wild-session-renamer"
-npm ci --ignore-scripts --prefix "$skill" &&
-  node "$skill/scripts/setup.mjs" install claude &&
-  node "$skill/scripts/setup.mjs" status claude
+node "$skill/install.mjs" install claude
+node "$skill/install.mjs" install codex
 ```
 
-**Codex CLI**
+不传选项使用本地提取，不额外请求模型。安装器准备独立副本，检查命名冲突，修改已有配置前创建私有 `.bak` 备份。提示目录冲突、文件损坏、权限或依赖错误时停下，不强制覆盖或删除。备份可能含隐私，不上传、不进仓库。
 
-```sh
-skill="$HOME/.agents/skills/wild-session-renamer"
-node "$skill/scripts/setup.mjs" install codex &&
-  node "$skill/scripts/setup.mjs" status codex
-```
-
-安装后请用户重新打开宿主。Codex 还需要用户在 `/hooks` 核对并信任 `SessionStart`、`UserPromptSubmit`、`Stop` 三个命令；命令变化后可能需要重新授信。`status` 检查的是配置，不是宿主加载或写回结果。不要替用户批准，也不要将安装报告为实际改名成功。
+重新打开宿主。Codex 由用户在 `/hooks` 核对并信任 `SessionStart`、`UserPromptSubmit` 和 `Stop`，不要代为授信。命令变更后可能需要重新信任。安装成功不等于实际改名成功。
 
 ## 调整与核验
 
-先运行 `node "$skill/scripts/setup.mjs" status claude` 或 `status codex`。将用户偏好翻译为下表的 JSON 选项。`preview` 只用示例，不调用模型；`install` 替换本工具的整个偏好，未指定项恢复默认，不要误清用户希望保留的设置。以独立 Skill 目录为 `$skill`，示例：
+- `node "$skill/install.mjs" status claude` 或 `status codex`。检查配置、Orca 联动与适用的 Codex 信任；如果只有配置证据，不声称宿主已执行。不要显示配置原文、凭据或聊天正文。
+- 让用户给出喜欢的标题即可。默认结构化；「对象（操作）」选固定括号格式，不用模型猜分隔符。`preview` 不读聊天、不调用模型。例如：
 
 ```sh
-node "$skill/scripts/setup.mjs" preview codex '{"method":"smart","provider":"follow","language":"zh","template":"custom","pattern":"[{category}] {object} · {summary}","length":"long","guidance":"保留产品名"}'
+node "$skill/scripts/setup.mjs" preview codex '{"method":"smart","language":"zh","template":"format","format":"bracket"}'
 ```
 
-| 字段 | 可用值（首项为默认） |
-| --- | --- |
-| `method` | `local` 本地规则、`smart` 智能概括 |
-| `provider` | `follow` 跟随宿主工具、`claude`、`codex`，仅智能模式 |
-| `language` | `auto`、`zh`、`zh-Hant`、`en`、`ja`、`ko`、`custom`（另填 `customLanguage`），仅智能模式 |
-| `template` | `object` 对象 · 核心事项、`natural` 自然概括、`action` 动作 + 主题、`topic` 极简主题、`result` 成果、`category` 分类、`date` 日期、`custom` 自定义 |
-| `pattern` | 默认 `{object} · {summary}`，可用 `{object}`、`{summary}`、`{topic}`、`{action}`、`{result}`、`{category}`、`{project}`、`{date}`。至少一个对象、核心事项、主题或成果。项目为工作目录名，日期为本机月日 |
-| `length` | `medium` 10～25、`short` 6～12、`long` 20～36、`auto` 最多 36 字。下限是偏好，超上限跳过 |
-| `guidance` | 可选自然语言命名要求，最多 240 字，仅智能模式。偏好编码在本地 Hook 命令中，并非加密，不要填入敏感数据 |
+- AI 模式会将原标题、可见目标、命名要求及最近最多五轮问答的原文片段发送到本机对应 CLI 配置的模型，可能外发、产生用量。固定来源会跨工具发送。必须先说明并获得明确同意。模型不可用只回退本地，不调用另一服务。敏感筛查不保证识别全部隐私。
+- 独立模式重新 `install` 时一次传入所有需要保留的选项；未传则恢复本地默认。如果当前是 `orca` 专用联动，不改装成独立模式，在 Orca 面板调整即可。参数使用可靠的数组方式传递，不把用户文字拼成 Shell 代码。
 
-- 智能模式会将原标题、可见目标、命名要求和最近最多五轮问答的**原文片段**发给所选 CLI 的模型，可能外发且产生费用。固定来源会跨工具发送内容。必须先说明并获得用户明确同意，再把 `preview` 换为 `install`。不复用当前线程或保证模型版本一致；服务不可用或 Codex 不支持无工具隔离时只回退本地，不切换提供方。敏感筛查不是隐私保证。
-- 兼容 `smart,topic,short,zh` 等旧式简写，但 `smart` 现在默认跟随宿主，`short` 上限改为 12。升级旧版前先停用；如仅获授权使用 Claude，显式指定 `provider: "claude"`，不可自动改发 Codex。检测到其他自动命名脚本时不要强制安装。
-- 新会话可用虚构例子核验：「你好」不改 →「请帮我检查登录页布局」改为「登录页布局 · 检查」→「继续」保留 →「修复微信登录回调」更新为「微信登录回调 · 修复」。用户自己改名后，检测到不同标题即停止管理该会话。普通恢复不会接管未登记的旧会话。不要在真实日常聊天中代做写入测试。
-- 自动流程按会话 ID、目录、轮次和最新问答核对，写后读回。若没有变化，先看配置、宿主信任、新会话、持久化历史、输入是否符合规则，以及是否已有其他命名工具。不要通过编辑历史、猜最近会话、反复发命令或启动第二套命名进程来补救。历史已改不等于当前界面和外部标签已刷新。
+| 字段 | 取值 |
+| --- | --- |
+| `method` | `local` 本地提取，`smart` AI 智能命名（同意后才用） |
+| `provider` | `follow` 跟随当前工具、`claude`、`codex` |
+| `language` | `auto`、`zh`、`zh-Hant`、`en`、`ja`、`ko`、`custom`（另填 `customLanguage`） |
+| `template` | `object` 结构化、`natural` 自然简洁、`topic` 极简、`category` 分类、`date` 日期、`format` 自定义固定格式 |
+| `format` | `middle` 中点、`bracket` 括号、`dash` 倒序、`simple` 仅主题、`category` 分类、`dated` 日期、`outcome` 成果 |
+| `length` | `short` 简短、`medium` 适中、`long` 详细；按语言调整，不截词、不二次调用 |
+
+检验时新建专用测试聊天：「你好」保留 →「请帮我检查登录页布局」本地提取为「登录页布局 · 检查」→「继续」不改 → 手动改名后不再干预。分别核对原生历史、标签；不要在日常聊天中代做改名测试。
 
 ## 升级与停用
 
-- 若有本项目 v0.1.0 的 Claude 首轮 Hook，使用旧副本或新版兼容脚本先移除：`node "$skill/scripts/claude-hook-config.mjs" uninstall --config "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"`。不要用旧脚本再装首轮模式。
-- 停用持续自动命名：`node "$skill/scripts/setup.mjs" uninstall claude` 或 `node "$skill/scripts/setup.mjs" uninstall codex`。再用 `status` 确认 `0/3`，重开宿主。升级或搬迁前先停用，再备份旧副本、安装新副本、按原偏好重新配置。未经授权不移除用户文件。
-- 安装器会重新格式化 JSON，仅管理本工具命令。卸载不还原标题，不清除宿主配置目录 `wild-session-renamer/` 下的本地状态（会话标识、已管理标题、轮次和校验摘要等），重新安装可能延续已有管理记录。不要擅自删除状态或手动锁定记录。
+- 用新包重新运行对应安装命令。已识别的旧副本会另行保留。旧首轮 Hook 须先核对并卸载，旧版自由输入和变量格式仅兼容，不作为新用户入口。
+- 仅在用户明确同意、确认备份且原脚本命令精确匹配时，才使用 `node "$skill/install.mjs" install claude orca --route-legacy` 分流。旧 Claude 个人脚本在 Orca 外继续运行。0.6.0 迁移空档可原地修复；首次联动前保留旧方案，已明确停用后不重新唤醒旧方案。
+- 运行 `node "$skill/install.mjs" uninstall claude` 或 `uninstall codex` 并重开宿主。会还原识别出的旧分流命令，保留无关配置、原有标题及手动保护状态。0.6.0 的手工安装副本可使用其 `scripts/setup.mjs` 停用。不要删除未经确认的文件。
 
-## 只处理当前会话
+## 只要当前标题
 
-只要建议时，根据最初目标、转题和实际成果给一个可检索标题，通常 10～25 字。去掉临时插话、路径、账号、凭据和私人细节，不把计划说成已完成。不执行脚本或另调模型。
-
-明确要求手动改名时，可给出交互命令 `/rename 标题` 供用户自己执行，不向输入框代打。Codex 不运行 Claude 脚本。Claude Code 如已授权代写，核对当前会话 ID、项目和独立 Skill 路径；`${CLAUDE_SESSION_ID}`、`${CLAUDE_SKILL_DIR}` 是宿主加载 Skill 时的替换值，不是普通 Shell 环境变量。身份不明、替换失败或已有规则禁止时不写。
-
-已安装 SDK 时可用 `node "$skill/scripts/claude-rename.mjs" --session-id "${CLAUDE_SESSION_ID}" --directory "$PWD" --title '标题'`，实际标题用安全的参数传递。若已有自定义标题，只有用户明确同意替换当前完整名称时才加 `--replace-title '当前完整标题'`。读回一致才报告成功，不同时修改其他工具的标题。
+只要求拟题时，按实际主线给一个简短、便于检索的标题，不安装、不另调模型、不写回。手动命名优先。只有明确授权且宿主允许时才用官方方式改当前会话，无法核验会话身份或已有其他机制时停止；不直接编辑历史文件。
