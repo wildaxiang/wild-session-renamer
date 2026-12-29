@@ -57,7 +57,7 @@ export function localSuggestion(messages: { role: string; text: string }[], curr
 }
 
 export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = generate,
-  integration = { owner: hookOwner, publish: publishOptions }) {
+  integration = { owner: hookOwner, publish: (_active: boolean, _options: typeof defaults) => {} }) {
   let serial = 0
   let active: AbortController | null = null
   let queued: string | null = null
@@ -85,7 +85,7 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
     if (prefs.template === 'custom' && prefs.pattern === defaults.pattern && saved.template === undefined) prefs.template = 'object'
     const uiLanguage = typeof saved.uiLanguage === 'string' && uiOptions.includes(saved.uiLanguage) ? saved.uiLanguage : 'auto'
     const firstRun = values.automatic !== true && !values.method && !Object.keys(saved).length && !single.enabled
-    return { ...prefs, uiLanguage, firstRun, extended: saved.extended === true, ...single, enabled: single.enabled && values.automatic !== true, automatic: values.automatic === true }
+    return { ...prefs, uiLanguage, firstRun, ...single, enabled: single.enabled && values.automatic !== true, automatic: values.automatic === true }
   }
   const snapshot = async (): Promise<Snapshot> => {
     const settings = await config()
@@ -121,7 +121,6 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
     const row = result.places[0] as Row
     if (!eligibleChat(row) || row.orcaSessionId !== id) throw new InspectionError('unsupported')
     if (row.worktreeId?.startsWith('folder:')) {
-      if (!(await config()).extended) throw new InspectionError('scopeLimited')
       const scope = await workspace((args: string[]) => cli(args, signal), row.worktreeId, row as any)
       if (!scope) throw new InspectionError('protectedChat')
       if (scope.bot && integration.owner(row.agent) === 'other') throw new InspectionError('otherOwner')
@@ -155,7 +154,7 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
   const binding = (row: Row) => digest([row.agent, row.worktreeId, row.workspace])
   const settingsForAuto = async () => {
     const values = await config()
-    return { automatic: values.automatic, extended: values.extended, ...preferences(values) }
+    return { automatic: values.automatic, ...preferences(values) }
   }
   const report = (message: string) => {
     if (message.startsWith('ready:')) {
@@ -185,8 +184,8 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
     }
   })
   const bridge = async () => {
-    const p = await settingsForAuto()
-    if (cli === runCli && p.extended) integration.publish(p.automatic, p, p.extended)
+    const p = await config()
+    if (!p.firstRun) integration.publish(p.automatic, preferences(p))
   }
   // 升级与休眠重启后重新发布已授权的偏好，未授权时不创建联动文件。
   async function restoreBridge() {
@@ -288,20 +287,19 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
     return snapshot()
   }
 
-  async function savePreference(key: AutoKey | 'uiLanguage' | 'extended' | 'reset' | 'start', value?: string | boolean) {
+  async function savePreference(key: AutoKey | 'uiLanguage' | 'reset' | 'start', value?: string | boolean) {
     if (key !== 'uiLanguage') { auto.reset(); terminals.reset(); cancel() }
     const write = async () => {
       const current = await config()
-      const extended = key === 'extended' ? value === true : key === 'start' || current.extended
+      if (key === 'start' && (!current.firstRun || (value !== 'smart' && value !== 'local'))) throw new Error('初始化状态已改变')
       // 撤销授权时先使旧桥接失效，避免迟到的终端任务写回。
-      if (cli === runCli && current.extended && key !== 'uiLanguage') integration.publish(false, defaults, false)
+      if (current.automatic && key !== 'uiLanguage') integration.publish(false, defaults)
       if (key === 'automatic') {
         single.enabled = false
-        if (!value) await api.storage.set('title-style', { ...preferences(current), uiLanguage: current.uiLanguage, extended })
+        if (!value) await api.storage.set('title-style', { ...preferences(current), uiLanguage: current.uiLanguage })
         await api.settings.set(key, value === true)
       } else if (key === 'start') {
-        if (!current.firstRun || (value !== 'smart' && value !== 'local')) throw new Error('初始化状态已改变')
-        await api.storage.set('title-style', { ...defaults, method: value, uiLanguage: 'auto', extended })
+        await api.storage.set('title-style', { ...defaults, method: value === 'smart' ? 'smart' : 'local', uiLanguage: 'auto' })
         try { await api.settings.set('automatic', true) }
         catch (error) {
           await api.storage.delete('title-style')
@@ -316,14 +314,18 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
         if (key === 'template' && next.template === 'free' && !next.styleText) next.styleText = next.guidance
         if (key === 'template') next.guidance = ''
         const uiLanguage = reset ? 'auto' : key === 'uiLanguage' ? String(value) : current.uiLanguage
-        await api.storage.set('title-style', { ...next, uiLanguage, extended })
+        await api.storage.set('title-style', { ...next, uiLanguage })
         if (key !== 'uiLanguage') { auto.reset(); terminals.reset() }
       }
-      if (key !== 'uiLanguage' && extended) await bridge()
-      if (['reset', 'method', 'provider', 'automatic', 'extended'].includes(key)) { issue = ''; lastEvent = '' }
+      if (key !== 'uiLanguage') await bridge()
+      if (['reset', 'method', 'provider', 'automatic'].includes(key)) { issue = ''; lastEvent = '' }
       showSaved(key === 'reset' ? 'restored' : undefined)
     }
-    const operation = configQueue.then(write)
+    const operation = configQueue.then(write).catch(async error => {
+      // 保存失败也要按实际已落盘的总开关恢复同步，不能留下临时暂停状态。
+      if (key !== 'uiLanguage') await bridge().catch(() => report('storageError'))
+      throw error
+    })
     configQueue = operation.catch(() => {})
     await operation
     return snapshot()
@@ -345,11 +347,7 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
         return await tryStyle(p, input.provider, job.signal, model)
       } finally { trial = null }
     },
-    async preference({ key, value }: { key: AutoKey | 'uiLanguage' | 'extended'; value: boolean | string }): Promise<Snapshot> {
-      if (key === 'extended') {
-        if (typeof value !== 'boolean') throw new Error('无效的命名范围')
-        return savePreference(key, value)
-      }
+    async preference({ key, value }: { key: AutoKey | 'uiLanguage'; value: boolean | string }): Promise<Snapshot> {
       if (key === 'uiLanguage') {
         if (typeof value !== 'string' || !uiOptions.includes(value)) throw new Error('无效的界面语言')
         return savePreference(key, value)
@@ -402,7 +400,7 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
 }
 
 export default function activate(api: OrcaWorkerApi): void {
-  const controller = createController(api)
+  const controller = createController(api, runCli, generate, { owner: hookOwner, publish: publishOptions })
   void controller.restoreBridge()
   api.events.on('agent.status.changed', controller.onDone)
   api.panels.handle('title.preference', input => controller.preference(input))

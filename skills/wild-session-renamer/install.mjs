@@ -74,7 +74,7 @@ async function main() {
   updateHooks(settings, 'install', { ...options, migrate });
   const repair = migrate && exists && bridgeState() === 'missing' && isLegacyUpgrade(settings, options);
   if (options.orcaOnly && !repair && (typeof bridgeState() === 'string' || !await orcaCli(['plugin','list']).then(pluginActive).catch(() => false))) {
-    throw new Error('请先在 Orca 插件面板启用文件夹和终端，再安装历史同步。现有配置未改动。');
+    throw new Error('请先打开 Orca 插件面板，确认自动命名已开启，再安装历史同步。现有配置未改动。');
   }
   executable(host);
   const prior = exists ? recognized() : null;

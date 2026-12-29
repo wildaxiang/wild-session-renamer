@@ -3,7 +3,7 @@
 <p align="center"><strong>给 AI 对话起个好找的名字</strong></p>
 <p align="center">
   <a href="https://github.com/wildaxiang/wild-session-renamer"><img src="docs/badges/star.svg" alt="Star on GitHub"></a>
-  <a href="https://github.com/wildaxiang/wild-session-renamer/releases"><img src="docs/badges/preview.svg" alt="0.7.0 预览版"></a>
+  <a href="https://github.com/wildaxiang/wild-session-renamer/releases"><img src="docs/badges/preview.svg" alt="0.7.3 预览版"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT 许可证"></a>
 </p>
 <p align="center">Claude Code · Codex CLI · Orca 原生聊天与终端标签</p>
@@ -23,7 +23,7 @@
 
 ## 快速开始
 
-[下载预览版本](https://github.com/wildaxiang/wild-session-renamer/releases) 或使用 0.7.0 源码。只选你在用的入口。当前面向 macOS 本机，普通文件夹也可以用，不需要 Git。
+[下载预览版本](https://github.com/wildaxiang/wild-session-renamer/releases) 或使用 0.7.3 源码。只选你在用的入口。当前面向 macOS 本机，普通文件夹也可以用，不需要 Git。
 
 ### 在 Orca 里使用
 
@@ -35,10 +35,10 @@ orca plugin install "$PWD" --json
 
 看到 `approval_required` 说明**还没装好**。插件能以你的本机用户权限运行程序，请先核对[源码与权限](plugin/README.md#安装与卸载)，信任后执行 Orca 返回的本次审批命令。
 
-打开右侧「会话自动命名」面板，首次选择 **AI 智能命名** 或 **本地提取**，新建聊天即可。旧版用户若看到「仅原生聊天」，点一次「启用文件夹和终端」，之后沿用原有偏好。
+打开右侧「会话自动命名」面板，首次选择 **AI 智能命名** 或 **本地提取**，新建聊天即可。一个总开关管理所有符合条件的本机新会话，无需按文件夹或终端另行启用。**升级提示：** 若原先开启了 AI 命名，升级后它也会处理新范围的问答片段，可能外发并消耗额度。不希望如此请先切换为本地提取或关闭总开关。
 
 - **原生聊天**：直接由插件处理。
-- **内嵌终端**：插件可以更新新会话的单窗格标签。还要在 Claude 或 Codex 的历史里搜到相同标题？先启用上述范围，再按下节安装配套 Hook。两处共用一次命名结果，分别校验。既有命名工具会被避让。
+- **内嵌终端**：插件可以更新新会话的单窗格标签。还要在 Claude 或 Codex 的历史里搜到相同标题？打开总开关后，按下节安装配套 Hook。两处共用一次命名结果，分别校验。既有命名工具会被避让。
 
 ### 在 Claude Code 或 Codex 里使用
 
@@ -67,7 +67,7 @@ node install.mjs install codex
 
 **本地提取**从明确任务中提取关键词，不额外调用模型。**AI 智能命名**结合问题和回答，例如把「检查登录页」概括为「登录页 · 小屏按钮遮挡排查」。它沿用本机对应 CLI 的模型配置，不需要为插件再登录一套账号，也不保证与主对话的具体模型参数完全相同。
 
-AI 模式会把标题、最初可见目标、最近最多五轮问答片段和命名要求交给所选模型，可能外发并消耗额度。敏感筛查不能识别所有隐私。保密对话请勿使用 AI 模式。接受后，可在 Orca 面板选择 AI，或给独立安装命令追加 `smart`，例如 `node install.mjs install claude smart`。
+AI 模式会把标题、最初可见目标、最近最多五轮问答片段和命名要求交给所选模型，可能外发并消耗额度。回复仅因本机路径触发筛查时，整条回复不会发给命名模型，只使用安全的提问及其他合格轮次。敏感筛查不能识别所有隐私。保密对话请勿使用 AI 模式。接受后，可在 Orca 面板选择 AI，或给独立安装命令追加 `smart`，例如 `node install.mjs install claude smart`。
 
 | 标题样式 | 示例 |
 | --- | --- |
@@ -78,7 +78,7 @@ AI 模式会把标题、最初可见目标、最近最多五轮问答片段和�
 | 日期记录 | 12-25 升级 Orca 自动命名插件 |
 | 自定义格式 | Orca 插件（新版安装与旧版移除） |
 
-选「自定义格式」可直接选括号、中点、倒序、主题、分类、日期或成果组合。程序负责拼接格式，不用编辑变量。示例不消耗额度。界面语言和标题语言独立；长度、模型来源和界面语言在「更多设置」中。固定模型来源会把两种工具的聊天片段发给同一服务。服务不可用时不调用另一家模型。
+选「自定义格式」可直接选括号、中点、倒序、主题、分类、日期或成果组合。程序负责拼接格式，不用编辑变量。示例不消耗额度。调整样式、标题语言或长度后，已自动管理的会话从下一轮有效问答开始按新偏好评估，不会批量改旧标题。长度针对正文，日期前缀、分类标签和模板分隔符另计。界面语言和标题语言独立；长度、模型来源和界面语言在「更多设置」中。固定模型来源会把两种工具的聊天片段发给同一服务。服务不可用时不调用另一家模型。
 
 ## 没有改名怎么办？
 

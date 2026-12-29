@@ -6,7 +6,7 @@ import { choices, defaults, formats, legacy, preview, lengthRange, validPreferen
 
 type Style = typeof defaults
 type Tool = Trial['provider']
-type Setting = AutoKey | 'uiLanguage' | 'extended'
+type Setting = AutoKey | 'uiLanguage'
 const more = atom(false)
 const resetPrompt = atom(false)
 const confirmAI = atom(false)
@@ -141,11 +141,9 @@ function moreSettings(t: Translate, p: Style, status: Snapshot) {
         <Text muted size="xs">{p.provider === 'follow' ? t('routing') : t('cross').replace('{tool}', p.provider === 'claude' ? 'Claude' : 'Codex')}</Text></Stack> : null}
       {picker(t, 'uiLanguage', status.uiLanguage || 'auto', smart)}
       <Text muted size="xs">{t('greeting')}</Text>
-      {status.extended ? <Stack gap="xs">
-        <Text muted size="xs">{t('bridgeHelp')}</Text>
-        {status.lastEvent ? <Text size="sm">{t(status.lastEvent as Key)}</Text> : null}
-        <Button size="sm" variant="ghost" onPress={() => preference('extended', false)}>{t('limit')}</Button>
-      </Stack> : null}
+      <Text muted size="xs">{t('coverage')}</Text>
+      <Text muted size="xs">{t('bridgeHelp')}</Text>
+      {status.lastEvent ? <Text size="sm">{t(status.lastEvent as Key)}</Text> : null}
       {read(resetPrompt) ? <Stack gap="xs">
         <Text size="xs">{t('resetHelp')}</Text>
         <Row gap="xs" wrap><Button size="sm" onPress={restore}>{t('confirm')}</Button><Button variant="ghost" size="sm" onPress={() => set(resetPrompt, false)}>{t('cancel')}</Button></Row>

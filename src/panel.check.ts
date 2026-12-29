@@ -1,16 +1,24 @@
 import { defineCheck } from 'orca/testing'
+import type { Snapshot } from './protocol'
+
+// 仅渲染示例快照，不从模拟宿主向真实终端发布偏好。
+function scene(values: Partial<Snapshot>) {
+  const status: Snapshot = { automatic: true, enabled: false, targetChat: '', busy: false, suggestion: null,
+    notice: '', method: 'smart', uiLanguage: 'zh', ...values }
+  return { requests: { 'title.status': status } }
+}
 
 export default defineCheck({
-  welcome: { settings: { automatic: false }, locale: 'zh-CN' },
-  welcomeZh: { settings: { automatic: false }, storage: { 'title-style': { uiLanguage: 'zh' } }, locale: 'zh-CN' },
-  off: { settings: { automatic: false }, storage: { 'title-style': { method: 'local' } }, locale: 'en-US' },
-  automatic: { settings: { automatic: true }, storage: { 'title-style': { uiLanguage: 'zh' } }, locale: 'zh-CN' },
-  smart: { settings: { automatic: true }, storage: { 'title-style': { method: 'smart', language: 'zh', uiLanguage: 'zh' } }, locale: 'zh-CN' },
-  bracket: { requests: { 'title.status': { automatic: true, extended: true, method: 'smart', template: 'format', format: 'bracket', language: 'zh', uiLanguage: 'zh', targetChat: '', notice: '', enabled: false, busy: false, suggestion: null } } },
-  custom: { settings: { automatic: true }, storage: { 'title-style': { method: 'smart', language: 'custom', customLanguage: 'Español', template: 'free', styleText: '产品名在前，保留具体成果。', uiLanguage: 'zh' } }, locale: 'zh-CN' },
-  legacy: { settings: { automatic: true, method: 'smart', template: 'custom' }, storage: { 'title-style': { pattern: '[{category}] {topic}', uiLanguage: 'zh' } }, locale: 'zh-CN' },
-  english: { settings: { automatic: true }, storage: { 'title-style': { method: 'smart' } }, locale: 'en-US' },
-  traditional: { settings: { automatic: true }, storage: { 'title-style': { method: 'smart', language: 'zh-Hant', uiLanguage: 'zh-Hant' } }, locale: 'zh-TW' },
-  japanese: { settings: { automatic: true }, storage: { 'title-style': { method: 'smart', uiLanguage: 'ja' } }, locale: 'ja-JP' },
-  korean: { settings: { automatic: true }, storage: { 'title-style': { method: 'smart', uiLanguage: 'ko' } }, locale: 'ko-KR' }
+  welcome: scene({ automatic: false, firstRun: true, uiLanguage: 'en' }),
+  welcomeZh: scene({ automatic: false, firstRun: true }),
+  off: scene({ automatic: false, method: 'local', uiLanguage: 'en' }),
+  automatic: scene({ method: 'local' }),
+  smart: scene({ language: 'zh' }),
+  bracket: scene({ template: 'format', format: 'bracket', language: 'zh' }),
+  custom: scene({ language: 'custom', customLanguage: 'Español', template: 'free', styleText: '产品名在前，保留具体成果。' }),
+  legacy: scene({ template: 'custom', pattern: '[{category}] {topic}' }),
+  english: scene({ uiLanguage: 'en' }),
+  traditional: scene({ language: 'zh-Hant', uiLanguage: 'zh-Hant' }),
+  japanese: scene({ uiLanguage: 'ja' }),
+  korean: scene({ uiLanguage: 'ko' })
 })

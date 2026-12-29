@@ -379,7 +379,9 @@ test('自动面板不展示选聊天或采用按钮，智能模式必须单独�
   assert.equal(status.method, 'smart')
   assert.equal(view.find({ label: '模型来源' }), null)
   assert.ok(view.find({ text: '示例：Orca 插件 · 新版安装与旧版移除' }))
+  assert.equal(view.find({ text: '启用文件夹和终端' }), null)
   await view.toggle({ label: '更多设置' })
+  assert.equal(view.find({ text: '仅保留原范围' }), null)
   await view.select({ label: '模型来源' }, 'follow')
   await view.select({ label: '标题语言' }, 'en')
   assert.ok(view.find({ text: '示例：Orca · Plugin migration' }))
@@ -398,4 +400,45 @@ test('自动面板不展示选聊天或采用按钮，智能模式必须单独�
   assert.deepEqual(view.warnings, [])
   assert.deepEqual(view.errors, [])
   await view.unmount()
+})
+
+
+test('已保存的语言、长度、样式和来源重启后下发到模型；界面语言不会要求重新拟题', async () => {
+  const host = mockHost({ settings: {automatic:true}, storage: {'title-style': {method:'smart'}} })
+  let current = '', sent: any = null
+  const history = pair('检查登录页布局')
+  const events: any[] = []
+  const cli = async (args: string[]) => {
+    if (args[0] === 'chat') { current = args.at(-1)!; return {applied:true} }
+    const row = {orcaSessionId:id, kind:'chat', agent:'claude', state:'done', workspace:'demo', worktreeId:'demo::/tmp/demo', hostId:'local', title:current}
+    if (args[1] === 'show') return { ...row, places:[row] }
+    return { ...row, entries:history.map(m=>({...m,kind:'message'})), limited:false }
+  }
+  const boot = () => mountWorker({default(api: Parameters<typeof createController>[0]) {
+    const ctrl = createController(api, cli, async (ctx,p) => {
+      events.push([p.provider,p.language,p.customLanguage,p.length,!!ctx.restyle])
+      if (p.template === 'object') return JSON.stringify({object:'登录页',summary:'布局检查'})
+      return JSON.stringify({category:'Dev',natural:'Revisar acceso'})
+    },{owner:()=> 'plugin',publish(active,p){ sent = active ? p : null }})
+    api.panels.handle('title.preference',input=>ctrl.preference(input))
+    api.panels.handle('title.status',ctrl.status)
+    api.events.on('agent.status.changed',ctrl.onDone)
+    void ctrl.restoreBridge()
+  }},{host})
+  let app = await boot()
+  async function run() {
+    for(const state of ['working','done'] as const) await app.emit('agent.status.changed',{workspaceId:null,paneKey:`structured-agent-session-${id}:leaf`,state,receivedAt:Date.now()})
+    await new Promise(resolve=>setTimeout(resolve,15))
+  }
+  await run(); assert.equal(current,'登录页 · 布局检查')
+  const patch = {language:'custom',customLanguage:'Español',template:'category',length:'short',provider:'codex'}
+  for (const [key,value] of Object.entries(patch)) await app.request('title.preference',{key:key as keyof typeof patch,value})
+  await app.deactivate(); app = await boot()
+  history.push(...pair('检查登录页布局')); await run()
+  for(const [key,value] of Object.entries(patch)) assert.equal(sent[key],value)
+  assert.equal(current,'[Dev] Revisar acceso')
+  await app.request('title.preference',{key:'uiLanguage',value:'ja'})
+  history.push(...pair('再次检查登录页布局'));await run()
+  assert.deepEqual(events,[['claude','auto','','medium',false],['codex','custom','Español','short',true],['codex','custom','Español','short',false]])
+  assert.deepEqual(app.refusals,[]);await app.deactivate()
 })

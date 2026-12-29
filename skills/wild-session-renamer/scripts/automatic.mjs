@@ -4,11 +4,41 @@ import { spawn } from 'node:child_process';
 import { basename, dirname, join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
-import { decide, digest, skipPrompt, uuid } from './naming.mjs';
+import { decide, digest, skipPrompt, styleKey, uuid } from './naming.mjs';
 import { codexSession, withCodex } from './codex.mjs';
 import { bridgeOptions, bridgeState, orcaCli, pluginActive, terminalOf, terminalScope, renameTab } from './orca.mjs';
 
-function claudeSession(sdk, input) {
+// SDK 0.3.358 把 ai-title 也作为 customTitle 返回。只读核实同一会话的标题事件；
+// 无法证明来源时不写。即使手动标题与自动标题同名，仍以手动记录为准。
+export function claudeTitleSource(input, config, title, lastUuid) {
+  try {
+    const path = input.transcript_path, id = input.session_id;
+    if (!uuid.test(id) || !isAbsolute(path) || basename(path) !== `${id}.jsonl` ||
+        !lstatSync(path).isFile() || dirname(dirname(realpathSync(path))) !== realpathSync(join(dirname(config), 'projects'))) return 'unknown';
+    const stat = lstatSync(path);
+    if (stat.size > 64 * 1024 * 1024) return 'unknown';
+    let ai, manual, matched = false;
+    for (const line of readFileSync(path, 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      const row = JSON.parse(line);
+      if (row.type === 'custom-title' || row.type === 'ai-title') {
+        if (row.sessionId !== id) return 'unknown';
+        if (row.type === 'custom-title') {
+          if (!row.customTitle || typeof row.customTitle !== 'string') return 'unknown';
+          manual = row.customTitle;
+        } else ai = row.aiTitle;
+      }
+      if (row.sessionId === id && (row.type === 'user' || row.type === 'assistant') && (!lastUuid || row.uuid === lastUuid)) matched = true;
+    }
+    const after = lstatSync(path);
+    if (!matched || after.ino !== stat.ino || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) return 'unknown';
+    if (manual) return manual === title ? 'custom' : 'unknown';
+    if (ai) return ai === title ? 'auto' : 'unknown';
+    return title ? 'unknown' : 'empty';
+  } catch { return 'unknown'; }
+}
+
+function claudeSession(sdk, input, config) {
   const id = input.session_id, dir = realpathSync(input.cwd);
   return {
     async read() {
@@ -23,7 +53,11 @@ function claudeSession(sdk, input) {
           content.filter(part => part.type === 'text').map(part => part.text).join('\n') : '';
         if (text.trim()) messages.push({ role: row.type, text });
       }
-      return { title: info.customTitle ?? '', summary: info.summary, revision: rows.at(-1)?.uuid, messages };
+      const revision = rows.at(-1)?.uuid;
+      if (!revision) return null;
+      const source = claudeTitleSource(input, config, info.customTitle ?? '', revision);
+      if (source === 'unknown') return null;
+      return { title: source === 'custom' ? info.customTitle : '', summary: info.summary, source, revision, messages };
     },
     write: title => sdk.renameSession(id, title, { dir }),
   };
@@ -62,27 +96,55 @@ export async function handle(input, options, adapter, model, runtime = {}) {
   const dir = join(dirname(config), 'wild-session-renamer');
   const path = join(dir, `${host}-${id}.json`);
   const installed = () => {
-    const { hooks } = JSON.parse(readFileSync(config, 'utf8'));
-    return ['SessionStart', 'UserPromptSubmit', 'Stop'].every(name =>
+    const { hooks, disableAllHooks } = JSON.parse(readFileSync(config, 'utf8'));
+    return !disableAllHooks && ['SessionStart', 'UserPromptSubmit', 'Stop'].every(name =>
       hooks?.[name]?.some(group => group.hooks?.some(h => h.command === options.command)));
   };
   if (!installed()) return;
   mkdirSync(dir, { mode: 0o700, recursive: true });
   if (!lstatSync(dir).isDirectory()) return;
-  const state = load(path);
+  let state = load(path);
   const cwd = digest(realpathSync(input.cwd));
   const live = input.session_title;
   if (!state) {
     if (event === 'SessionStart' && input.source === 'startup' && !live) save(path, { cwd, owned: '', status: 'new', terminal: ref ? digest(ref) : null });
     return;
   }
-  if (state.cwd !== cwd || state.locked || (state.terminal ?? null) !== (ref ? digest(ref) : null)) return;
+  if (state.cwd !== cwd || state.locked) return;
+  // 仅接受用户明确批准修复的单条误锁。恢复到新窗格时也必须重新验证原标题来源。
+  const resume = event === 'SessionStart' && input.source === 'resume';
+  const inPlace = event === 'UserPromptSubmit' && ref && state.terminal === digest(ref);
+  if (state.repairAuto && host === 'claude' && ref && (resume || inPlace)) {
+    const info = await (await import('@anthropic-ai/claude-agent-sdk')).getSessionInfo(id, { dir: input.cwd });
+    if (info?.sessionId !== id || !info.cwd || realpathSync(info.cwd) !== realpathSync(input.cwd) || info.tag || info.archived ||
+        !info.customTitle || state.repairAuto !== digest(info.customTitle) || live && live !== info.customTitle ||
+        claudeTitleSource(input, config, info.customTitle) !== 'auto' || load(path)?.repairAuto !== state.repairAuto || !installed()) return;
+    state = { cwd, owned: '', status: 'new', terminal: digest(ref), nonce: randomUUID() };
+    if (resume) { save(path, state); return; }
+    // 原窗口直接续聊时继续处理这次提交，不要求重开窗口或再发一条。
+  }
+  if (state.repairAuto) return;
+  if ((state.terminal ?? null) !== (ref ? digest(ref) : null)) {
+    // 从新标签恢复同一条受管会话：只登记新绑定，等 Stop 再核对两端标题和当前轮次。
+    if (!resume || !ref || !state.terminal || !state.owned || !state.tabBinding || state.tabTitle !== state.owned ||
+        live && live !== state.owned || host === 'claude' && basename(input.transcript_path || '') !== `${id}.jsonl`) return;
+    state = { ...state, terminal: digest(ref), tabBinding: null, displayed: '', status: 'resumed' };
+  }
   if (event === 'SessionStart' || event === 'UserPromptSubmit') {
+    let displayed = live || '';
     if (live && live !== state.owned && live !== state.displayed) {
-      save(path, { cwd, locked: true, status: 'manual' });
-      return;
+      const source = host === 'claude' && !state.owned ? claudeTitleSource(input, config, live) : 'custom';
+      if (source === 'custom') {
+        save(path, { cwd, locked: true, status: 'manual' });
+        return;
+      }
+      if (source !== 'auto') {
+        save(path, { ...state, nonce: randomUUID(), turn: null, prompt: null, status: 'unverified' });
+        return;
+      }
+      displayed = '';
     }
-    const next = { ...state, nonce: randomUUID(), turn: null, prompt: null, displayed: live || '' };
+    const next = { ...state, nonce: randomUUID(), turn: null, prompt: null, displayed };
     if (event === 'UserPromptSubmit' && !input.attachments?.length && !skipPrompt(input.prompt)) {
       next.turn = host === 'claude' ? input.prompt_id : input.turn_id;
       next.prompt = digest(input.prompt.trim());
@@ -137,18 +199,25 @@ export async function handle(input, options, adapter, model, runtime = {}) {
       // 未被接管的终端须能从同一原生会话核实原标题。不要覆盖外部固定标签。
       const prompts = before.messages.filter(m => m.role === 'user' && !/^\s*[<!/]/u.test(m.text));
       const initial = ['', before.summary, prompts[0]?.text, prompts.at(-1)?.text];
-      if (state.tabTitle ? tab.title !== state.tabTitle : !initial.includes(tab.title)) return update({ locked: true, status: 'manual' });
+      if (state.tabTitle && tab.title !== state.tabTitle) return update({ locked: true, status: 'manual' });
+      // 初始标签可能仍在同步。未知来源不写，也不能据此永久锁为手动改名。
+      if (!state.tabTitle && !initial.includes(tab.title)) return update({ status: 'unverified-tab' });
       const history = await cli(['agent','read',`orca_session_id:${tab.id}`,'--limit','100']);
       const user = history.entries?.findLast(m => m.kind === 'message' && m.role === 'user');
       if (history.orcaSessionId !== tab.id || history.agent !== host || history.kind !== 'terminal' || history.state !== 'done' ||
           !user?.text || digest(user.text.trim()) !== state.prompt) return update({ status: 'unverified' });
     }
-    if (!allowed()) return;
+    if (!allowed()) return update({ status: 'stale' });
     update({ status: 'evaluating' });
-    let fallback = false;
-    const title = await decide({ ...before, agent: host, project: basename(realpathSync(input.cwd)) }, prefs, undefined, model, message => { if (message.includes('回退')) fallback = true; });
-    if (!title) return update({ status: 'keep', fallback });
-    if (!allowed()) return;
+    let fallback = false, reason = 'keep';
+    const appliedStyle = state.owned ? state.appliedStyle ?? '' : undefined;
+    const title = await decide({ ...before, appliedStyle, agent: host, project: basename(realpathSync(input.cwd)) }, prefs, undefined, model, (_message, code) => {
+      if (code === 'fallback') fallback = true;
+      reason = code || 'incomplete-config';
+    });
+    if (!title) return update({ status: reason, fallback,
+      ...(reason === 'unchanged' && state.owned && !fallback && allowed() ? { appliedStyle: styleKey(prefs) } : {}) });
+    if (!allowed()) return update({ status: 'stale' });
     const fresh = await session.read();
     if (fresh && fresh.title !== state.owned) return update({ locked: true, status: 'manual' });
     if (!fresh || digest(fresh) !== digest(before) || !allowed()) return update({ status: 'stale' });
@@ -157,6 +226,10 @@ export async function handle(input, options, adapter, model, runtime = {}) {
       const check = await terminalOf(cli, tab);
       if (check?.binding !== tab.binding || check.state !== 'done' || !allowed()) return update({ status: 'stale' });
       if (check.title !== tab.title) return update({ locked: true, status: 'manual' });
+      // Orca 复核涉及多次 CLI 调用，此时原生历史可能已变化。
+      const final = await session.read();
+      if (final && final.title !== state.owned) return update({ locked: true, status: 'manual' });
+      if (!final || digest(final) !== digest(before) || !allowed()) return update({ status: 'stale' });
     }
     try {
       await session.write(title);
@@ -169,13 +242,13 @@ export async function handle(input, options, adapter, model, runtime = {}) {
         if (live?.binding !== tab.binding || !allowed() || live.title !== title && !await renameTab(cli, tab, title, allowed)) throw new Error();
       } catch { return update({ owned: title, locked: true, status: 'tab-unconfirmed' }); }
     }
-    update({ owned: title, status: 'renamed', fallback, ...(tab ? { tabBinding: tab.binding, tabTitle: title } : {}) });
+    update({ owned: title, appliedStyle: fallback ? '' : styleKey(prefs), status: 'renamed', fallback, ...(tab ? { tabBinding: tab.binding, tabTitle: title } : {}) });
   }
   try {
     if (!current() || load(path).last === state.turn) return;
     if (adapter) await processTurn(adapter);
     else if (host === 'codex') await withCodex(rpc => processTurn(codexSession(rpc, input)));
-    else await processTurn(claudeSession(await import('@anthropic-ai/claude-agent-sdk'), input));
+    else await processTurn(claudeSession(await import('@anthropic-ai/claude-agent-sdk'), input, config));
   } catch { update({ status: 'failed' }); }
   finally { unlinkSync(lock); }
 }

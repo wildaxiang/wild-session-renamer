@@ -12,7 +12,7 @@ async function readiness(host, saved) {
   if (saved.orcaOnly) {
     const state = bridgeState();
     if (typeof state === 'string') {
-      const reason = { missing: '尚未接入，请打开插件并启用文件夹和终端', paused: '面板已暂停终端联动', incompatible: '请升级配套插件并打开面板', invalid: '无法读取偏好，请重新保存面板设置' };
+      const reason = { missing: '尚未接入，请打开插件面板并检查自动命名总开关', paused: '自动命名已关闭，请检查总开关', incompatible: '请升级配套插件并打开面板', invalid: '无法读取偏好，请重新保存面板设置' };
       console.log(`Orca：${reason[state]}。`);
     } else {
       const active = await orcaCli(['plugin','list']).then(pluginActive).catch(() => false);
@@ -68,7 +68,7 @@ try {
     const repair = action === 'install' && migrate && existsSync(config) && bridgeState() === 'missing' &&
       isLegacyUpgrade(JSON.parse(readFileSync(config, 'utf8')), options);
     if (action === 'install' && options.orcaOnly && !repair && typeof bridgeState() === 'string') {
-      throw new Error('请先在对应版本的 Orca 面板启用文件夹和终端。旧配置未改动。');
+      throw new Error('请先打开对应版本的 Orca 面板并启用自动命名。旧配置未改动。');
     }
     if (action === 'install' && options.orcaOnly && !repair && !await orcaCli(['plugin','list']).then(pluginActive).catch(() => false)) {
       throw new Error('Orca 插件未就绪，旧配置未改动。请先安装插件并打开面板。');
@@ -77,7 +77,7 @@ try {
     console.log(`${config}：${!changed ? '配置无需修改' : action === 'install' ? '已配置自动命名' : '已移除自动命名'}。请重新开启会话。`);
     if (action === 'install') {
       const provider = options.provider === 'follow' ? host : options.provider;
-      if (options.orcaOnly) console.log('仅 Orca 终端使用插件偏好，请在插件面板开启扩展范围；智能模式可能消耗模型额度。');
+      if (options.orcaOnly) console.log('仅 Orca 终端跟随插件的总开关和偏好；智能模式可能消耗模型额度。');
       else console.log(options.method === 'smart' ? `智能模式会把命名要求、原标题、目标和最近最多五轮问答片段发送给本机 ${provider} CLI 配置的模型，可能产生费用。` : '本地模式，不额外调用模型。');
       if (host === 'codex') console.log('请在 Codex /hooks 中检查并信任本工具的三个命令。');
     }

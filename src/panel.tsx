@@ -79,7 +79,7 @@ export default function Panel() {
   const failure = read(error)
   const issue = status?.automatic && status.issue && status.issue !== read(dismissed) ? status.issue : ''
   const warning = issue?.endsWith('Offline') ? t('offline').replace('{tool}', issue === 'claudeOffline' ? 'Claude' : 'Codex') : issue ? t(issue as Key) : ''
-  const label = failure || issue ? 'attention' : status?.automatic ? (status.extended ? 'running' : 'partial') : status?.enabled ? 'manual' : 'off'
+  const label = failure || issue ? 'attention' : status?.automatic ? 'running' : status?.enabled ? 'manual' : 'off'
   return <Stack gap="md">
     <Row justify="between" align="center" wrap>
       <Heading level={2}>{t('title')}</Heading>
@@ -88,12 +88,7 @@ export default function Panel() {
     {!status ? <Text muted>{t('loading')}</Text> : status.firstRun ? welcome(t, locale) : <Stack gap="sm">
       <Stack gap="xs"><Switch label={t('toggle')} checked={status.automatic === true} onChange={value => { void preference('automatic', value) }} />
         <Text muted size="xs">{t('scope')}</Text>
-        {status.extended ? <Text muted size="xs">{t('coverage')}</Text> : null}
-        {status.automatic && !status.extended ? <Stack gap="xs">
-          <Text size="xs">{t('scopeLimited')}</Text>
-          {status.method === 'smart' ? <Text muted size="xs">{t('consent')}</Text> : null}
-          <Button variant="outline" size="sm" onPress={() => preference('extended', true)}>{t('extend')}</Button>
-        </Stack> : null}</Stack>
+      </Stack>
       {status.automatic ? automaticPanel(status, t, locale) : <Stack gap="xs">
         {status.method === 'smart' ? <Text size="xs">{t('consent')}</Text> : null}
         {manualPanel(status, t)}

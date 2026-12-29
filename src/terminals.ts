@@ -8,7 +8,7 @@ type Terminal = NonNullable<Awaited<ReturnType<typeof terminalOf>>>
 type Entry = { kind: string; role?: string; text?: string }
 type Args = {
   cli: (args: string[], signal?: AbortSignal) => Promise<unknown>
-  settings: () => Promise<Options & { extended: boolean }>
+  settings: () => Promise<Options>
   storage: OrcaWorkerApi['storage']
   model: typeof generate
   owner: (agent: string) => string
@@ -34,7 +34,6 @@ export function createTerminals(deps: Args) {
   }
   const auto = createAutomatic({
     ...deps,
-    settings: async () => { const value = await deps.settings(); return { ...value, automatic: value.automatic && value.extended } },
     async inspect(id, signal) {
       const t = await resolve(id, signal)
       const h = await deps.cli(['agent','read',`orca_session_id:${t.id}`,'--limit','100'], signal) as {

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decide, modelPreference, tryStyle, fitTitle } from '../scripts/naming.mjs';
-import { choices, defaults, dateLabel, fieldNames, preferences, preview, titleLanguage, lengthRange } from '../scripts/styles.mjs';
+import { choices, defaults, dateLabel, fieldNames, formats, patternFor, preferences, preview, titleLanguage, lengthRange } from '../scripts/styles.mjs';
 import { automaticOptions, updateHooks } from '../scripts/claude-hook-config.mjs';
 import { isolatedTitle } from '../scripts/codex.mjs';
 
@@ -157,5 +157,36 @@ test('命名配置可往返、不会把自定义内容作为命令，遇到个�
     const existing = { hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } };
     assert.throws(() => updateHooks(existing, 'install', options), /其他命名/);
     assert.equal(updateHooks(existing, 'uninstall', options).changed, false);
+  }
+});
+
+test('全部样式、语言及长度的预览通过与写回一致的校验；极简主题和分类前缀边界', async () => {
+  const styles = ['object','natural','topic','category','date', ...Object.keys(formats).map(k => 'format:' + k)];
+  for (const length in choices.length) for (const language in choices.language) for (const style of styles) {
+    const [template,format] = style.split(':');
+    const p = preferences({method:'smart',language, length, template, format,customLanguage:'Español'});
+    const text = preview(p);
+    assert.ok(fitTitle(text,length,language,patternFor(p)),`${style} ${length} ${language}: ${text}`);
+    assert.equal(modelPreference(p).pattern,patternFor(p));
+  }
+  const natural = '规划微信公众号账号定位及首月内容和选题方案';
+  assert.equal(await decide(snapshot, {...smart,template:'category'}, undefined, () => JSON.stringify({category:'创作',natural})), `[创作] ${natural}`);
+  for (const topic of ['选题','登录页','你好','密钥']) {
+    const title = await decide(snapshot, {...smart,template:'topic'}, undefined, () => JSON.stringify({topic}));
+    assert.equal(title, ['你好','密钥'].includes(topic) ? null : topic);
+  }
+});
+
+test('标题语言与模板组合：按指定字段实际产出，日期和分类按正文预算，不能只检查预览',async () => {
+  const terms = {auto:'登录页面',zh:'登录页面','zh-Hant':'登入頁面',ja:'ログイン',ko:'로그인화면',en:'Login',custom:'Acceso'};
+  for(const [language,term] of Object.entries(terms)) for(const length in choices.length) {
+    const word = language === 'custom' ? 'Revisar' : language === 'en' ? 'Review' : language === 'ja' ? '確認' : language === 'ko' ? '검토' : '检查';
+    for(const style of ['object','natural','topic','category','date',...Object.keys(formats).map(k=>'format:'+k)]) {
+      const [template,format] = style.split(':');const p = preferences({method:'smart',template,format,length,language,customLanguage:'Español'});
+      const values = { object:term, summary:word, natural:`${word} ${term}`,category:word, topic:term, result:word };
+      const input = Object.fromEntries(fieldNames(p).map(k => [k,values[k]]));
+      const title = await decide(snapshot,p,undefined,()=>JSON.stringify(input));
+      assert.ok(title?.includes(term), `${language} ${length} ${style}`);
+    }
   }
 });

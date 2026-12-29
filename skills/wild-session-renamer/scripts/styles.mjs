@@ -39,7 +39,9 @@ export function titleLanguage(lang, text = '') {
   return /\p{Script=Latin}/u.test(text) ? 'en' : 'zh';
 }
 export function lengthRange(lang, length) { return ranges[titleLanguage(lang)][length]; }
-export const privateText = /密码|口令|密钥|验证码|身份证|手机号|隐私|私密|保密|机密|token|secret|password|api[ _-]?key|bearer|sk-[a-z0-9]{8,}|gh[pousr]_|https?:\/\/|[\w.+-]+@[\w.-]+|(?:\/Users\/|\/home\/|\/Volumes\/|~\/|[a-z]:\\)[^\s]+|\d{6,}/iu;
+export const sensitiveText = /密码|口令|密钥|验证码|身份证|手机号|隐私|私密|保密|机密|token|secret|password|api[ _-]?key|bearer|sk-[a-z0-9]{8,}|gh[pousr]_|https?:\/\/|[\w.+-]+@[\w.-]+|\d{6,}/iu;
+export const localPath = /(?:\/Users\/|\/home\/|\/Volumes\/|~\/|[a-z]:\\)[^\s]+/iu;
+export const privateText = new RegExp(`${sensitiveText.source}|${localPath.source}`, 'iu');
 
 export function validPreference(key, value) {
   if (typeof value !== 'string') return false;
@@ -104,6 +106,6 @@ export function preview(p, locale = 'zh') {
   const object = long ? full : name;
   const natural = short ? p.template === 'date' ? 'Orca' : brief : long ? detail : phrase;
   const fields = { object, summary: short || p.method === 'local' ? action : summary, topic: short ? name : long ? full : subject,
-    action, category, natural, task: natural, result: natural };
+    action, category, natural, task: natural, result: short ? action : summary };
   return formatTitle(p, fields, 'Demo') || natural;
 }

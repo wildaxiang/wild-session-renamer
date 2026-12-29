@@ -12,7 +12,6 @@ export function localeFor(selected = 'auto', host = ''): Locale {
 const copy = {
   title: ['会话自动命名','對話自動命名','Automatic titles','チャットの自動命名','대화 제목 자동 설정'],
   running: ['已启用','已啟用','Enabled','有効','사용 중'],
-  partial: ['仅原生聊天','僅原生對話','Chats only','チャットのみ','대화만'],
   attention: ['需要检查','需要檢查','Check settings','要確認','확인 필요'],
   off: ['已关闭','已關閉','Off','オフ','꺼짐'],
   manual: ['手动','手動','Manual','手動','수동'],
@@ -21,9 +20,6 @@ const copy = {
   intro: ['让每一段 AI 对话更容易找回。','讓每一段 AI 對話更容易找回。','Find your chats by what you worked on.','作業内容からチャットを見つけやすくします。','작업 내용으로 대화를 쉽게 찾으세요.'],
   scope: ['AI 回答后自动检查标题；你手动改过的标题不会被覆盖。','AI 回覆後自動檢查標題；手動改過的標題不會被覆蓋。','Checks titles after replies. Your manual titles are never replaced.','回答後にタイトルを確認し、手動で変更したものは上書きしません。','답변 후 제목을 확인하고 직접 변경한 제목은 덮어쓰지 않습니다.'],
   coverage: ['本机 Claude / Codex 原生聊天与单窗格终端。无需 Git，主聊天除外。','本機 Claude / Codex 原生對話及單窗格終端。不需 Git，不含主對話。','Local Claude / Codex chats and single-pane terminals. No Git required. Home is excluded.','ローカルの Claude / Codex チャットと単一ペインの端末。Git 不要、ホームは対象外です。','로컬 Claude / Codex 대화와 단일 창 터미널. Git 불필요, 홈 대화 제외.'],
-  extend: ['启用文件夹和终端','啟用資料夾和終端','Enable folders and terminals','フォルダと端末を有効化','폴더 및 터미널 사용'],
-  limit: ['仅保留原范围','僅保留原範圍','Use original scope only','元の範囲のみ','이전 범위만 사용'],
-  scopeLimited: ['当前不处理终端和新增文件夹。启用后，新会话使用下方设置。','目前不處理終端及新增資料夾。啟用後，新對話會套用下方設定。','Terminals and additional folders are off. Enable them to use these settings for new sessions.','端末と追加フォルダはオフです。有効化すると新規セッションに適用されます。','터미널과 추가 폴더는 꺼져 있습니다. 켜면 새 대화에 아래 설정을 사용합니다.'],
   otherOwner: ['检测到其他命名 Hook，已避免重复处理。请先配置终端分流。','偵測到其他命名 Hook，請先設定終端分流。','Another naming hook is active. Configure routing first.','別の命名フックを検出しました。連携設定を確認してください。','다른 제목 훅이 활성화되어 있습니다. 연동을 설정하세요.'],
   bridgeOwner: ['终端由配套 Hook 负责。未更新时请检查 Hook 授信和终端绑定。','終端由配套 Hook 負責，請檢查信任與終端綁定。','Terminal delegated to its hook. Check trust and binding if unchanged.','端末はフックが担当します。信頼設定と紐付けを確認してください。','터미널은 훅이 처리합니다. 신뢰 및 연결을 확인하세요.'],
   protectedChat: ['未能核实新会话或标题归属，已跳过。','無法核實新對話或標題歸屬，已略過。','Could not verify the new session or title. Skipped.','新規セッションまたはタイトルを確認できずスキップしました。','새 대화나 제목을 확인하지 못해 건너뛰었습니다.'],

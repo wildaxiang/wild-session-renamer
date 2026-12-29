@@ -11,9 +11,9 @@ description: 安装、调整、检查或停用 Claude Code 和 Codex 的自动�
 
 先区分当前入口。仅安装用户要求的宿主，不自动给所有工具安装。不要猜测最近会话，不批量修改历史，不向交互输入框代打命令。
 
-- 仅使用 Orca 原生聊天或标签：用 Orca 插件。核对来源和权限，让用户亲自批准受信任的代码。升级时先在面板确认文件夹和终端范围。不要同时给原生聊天装命名 Hook。
+- 仅使用 Orca 原生聊天或标签：用 Orca 插件。核对来源和权限，让用户亲自批准受信任的代码。升级会让已开启的自动命名应用到本机普通文件夹与单窗格终端；AI 模式需事先告知新增场景也会发送问答片段。不要同时给原生聊天装命名 Hook。
 - 独立 Claude Code 或 Codex：不需要 Orca。对应参数为 `claude` 或 `codex`。独立安装检测到已连接的 Orca 面板后，Orca 内跟随插件偏好。
-- 只需要同步 Orca 终端的 CLI 历史与标签：插件面板启用文件夹和终端后，为对应宿主运行 `install claude orca` 或 `install codex orca`，不接管独立终端。
+- 只需要同步 Orca 终端的 CLI 历史与标签：插件面板开启自动命名后，为对应宿主运行 `install claude orca` 或 `install codex orca`，不接管独立终端。
 
 确认允许修改用户级配置。Claude 使用 `~/.claude/settings.json`（或 `CLAUDE_CONFIG_DIR`）及其 `skills/wild-session-renamer`，需要 npm 安装锁定版本的 SDK。Codex 使用 `~/.codex/hooks.json`（或 `CODEX_HOME`）和 `~/.agents/skills/wild-session-renamer`。需要 Node.js 22+。先核实下载来源，勿在插件包内直接安装依赖。
 
@@ -47,7 +47,7 @@ node "$skill/scripts/setup.mjs" preview codex '{"method":"smart","language":"zh"
 | `language` | `auto`、`zh`、`zh-Hant`、`en`、`ja`、`ko`、`custom`（另填 `customLanguage`） |
 | `template` | `object` 结构化、`natural` 自然简洁、`topic` 极简、`category` 分类、`date` 日期、`format` 自定义固定格式 |
 | `format` | `middle` 中点、`bracket` 括号、`dash` 倒序、`simple` 仅主题、`category` 分类、`dated` 日期、`outcome` 成果 |
-| `length` | `short` 简短、`medium` 适中、`long` 详细；按语言调整，不截词、不二次调用 |
+| `length` | `short` 简短、`medium` 适中、`long` 详细；按正文语言调整，日期、分类和分隔符另计，不截词、不二次调用 |
 
 检验时新建专用测试聊天：「你好」保留 →「请帮我检查登录页布局」本地提取为「登录页布局 · 检查」→「继续」不改 → 手动改名后不再干预。分别核对原生历史、标签；不要在日常聊天中代做改名测试。
 
