@@ -26,14 +26,15 @@ export function withoutLinks(text) {
   let ambiguous = false;
   const cleaned = text
     .replace(/!?\[([^\[\]\n]*)\]\(\s*(?:<https?:\/\/[^>\n]+>|https?:\/\/(?:[^\s()]|\([^\s()]*\))+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/giu, '$1')
-    // 中文分隔符后若仍有查询参数或片段，不能把它们误当作正文。
-    .replace(/<https?:\/\/[^<>\s]+>|https?:\/\/(?:(?!https?:\/\/)[^\s<>`])+/giu, link => {
-      if (link.startsWith('<')) return ' ';
+    // 只有成对包裹符才明确结束链接。路径、查询和片段都可能包含中文标点，裸链整段丢弃。
+    .replace(/<https?:\/\/[^<>\s]+>|（https?:\/\/[^（）\s]+）|【https?:\/\/[^【】\s]+】|「https?:\/\/[^「」\s]+」|“https?:\/\/[^“”\s]+”|https?:\/\/[^\s<>`]+/giu, link => {
+      if (!/^https?:/iu.test(link)) return ' ';
       const boundary = /[，。！？；：、【】（）「」『』“”]/u.exec(link);
-      if (!boundary) return ' ';
-      const tail = link.slice(boundary.index);
-      if (/[&#=]|\?\S/u.test(tail)) ambiguous = true;
-      return ' ' + tail;
+      if (boundary) {
+        const tail = link.slice(boundary.index);
+        if (privateText.test(tail) || /[&#=]|\?\S/u.test(tail)) ambiguous = true;
+      }
+      return ' ';
     })
     .replace(/(?:（\s*）|【\s*】|「\s*」|“\s*”)/gu, ' ')
     .replace(/[ \t]+/gu, ' ').replace(/ +(?=[，。！？；：、])/gu, '').trim()

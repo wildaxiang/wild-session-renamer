@@ -72,7 +72,7 @@ const link = `https://sample.feishu.cn/docx/NEVER_SEND${'x'.repeat(700)}?token=1
 test('去链先于截断，保留 Markdown 标签和中文正文，不复用纯链接前的旧任务', async () => {
   const question = `整理[系列专题](${link} "说明")，参考${link}、<HTTP://example.org/a>。请规划后续选题`;
   const messages = [...pair(`设计公众号 ${link}`), ...pair(question)];
-  messages[3].text = `请看${link}；结论见[规划](${link})`;
+  messages[3].text = `请看${link}； 结论见[规划](${link})`;
   const data = contextFor(messages, question);
   assert.equal(data.goal, '设计公众号');
   assert.match(data.title, /整理系列专题.*请规划后续选题/);
@@ -82,13 +82,40 @@ test('去链先于截断，保留 Markdown 标签和中文正文，不复用纯�
     `${link}，${'工作'.repeat(400)} user@example.org`, `检查登录 ${link} /Users/test/docs`]) {
     assert.equal(contextFor([...messages, ...pair(text)], ''), null);
   }
-  for (const prompt of [`检查[登录页布局](${link})`, `（${link}）请检查登录页布局`, `${link}，检查登录页布局；${link}`]) {
+  for (const prompt of [`检查[登录页布局](${link})`, `（${link}）请检查登录页布局`, `${link}， 检查登录页布局；${link}`]) {
     assert.equal(await decide({title:'', messages:pair(prompt)}, {}), '登录页布局 · 检查');
   }
   assert.equal(contextFor(pair(`检查登录页 ${link}，密码=abc`), ''), null);
   assert.equal(contextFor(pair('检查登录页 https://example.org/?q=（草稿）&code=abc'), ''), null);
   assert.equal(await decide({title:'', agent:'claude', messages}, {method:'smart'}, undefined,
     () => JSON.stringify({object:'登录页',summary:'https://bad.org'})), null);
+});
+
+test('裸链里的中文标点不结束路径、查询或片段：直接核对智能入参和本地标题', async () => {
+  async function check(text, expected) {
+    const messages = [{role:'user', text}, {role:'assistant', text:'收到方案'}];
+    const snapshot = {agent:'claude', title:'', messages};
+    const calls = [];
+    const smart = await decide(snapshot, {method:'smart'}, undefined, ctx => {
+      calls.push(ctx);
+      return '{"object":"展览","summary":"规划"}';
+    });
+    assert.deepEqual(calls, expected ? [{goal:expected, title:'', turns:[{user:expected, assistant:'收到方案'}]}] : []);
+    assert.equal(smart, expected ? '展览 · 规划' : null);
+    assert.equal(await decide(snapshot, {}), expected ? '展览 · 规划' : null);
+  }
+  await check('https://example.invalid/a?ref=春季，检查模拟展板', '');
+  await check('规划展览 https://example.invalid/a?ref=春季，CANARYPRIVATE', '规划展览');
+  await check('https://example.invalid/a?ref=春季（https://example.invalid/b）检查模拟展板', '');
+  await check(`${link}，检查登录页布局；${link}`, '');
+  await check('规划展览 https://example.invalid/a?ref=春季，密码', '');
+  for (const suffix of ['#春季；', '?ref=a#春季。', '/春季、', '?ref=春季：', '?redirect=https://example.invalid/春季！']) {
+    const url = `https://example.invalid/a${suffix}CANARYPRIVATE`;
+    await check(url, '');
+    await check(`规划展览 ${url}`, '规划展览');
+    await check(`${url} 规划展览`, '规划展览');
+    await check(`<${url}>，规划展览`, '规划展览');
+  }
 });
 
 test('Claude SDK 的 customTitle 与 ai-title 相同时可接管；同名手改、错会话和坏记录受保护', t => {
