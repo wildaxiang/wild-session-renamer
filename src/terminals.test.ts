@@ -47,6 +47,14 @@ async function fixture(kind: 'chat' | 'terminal', owner = 'plugin', automatic = 
 }
 
 for (const kind of ['chat','terminal'] as const) {
+  test(`${kind} 首句与初始标题都含链接时按原文核对，只用安全正文命名`, async () => {
+    const f = await fixture(kind)
+    f.row.title = '检查[登录页布局](https://example.org/a?token=123456)'
+    f.entries[0].text = f.row.title
+    await f.turn()
+    assert.equal(f.row.title, '登录页布局（检查）')
+    await f.worker.deactivate()
+  })
   test(`${kind} 面板设置保存后在同一受管任务依次切换分类、倒序、关停、重开与恢复默认`, async () => {
     const f = await fixture(kind)
     await f.turn()

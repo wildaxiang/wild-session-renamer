@@ -1,7 +1,7 @@
 import { createAutomatic, automaticKeys, HistoryPending, InspectionError, type AutoKey } from './automatic'
 import { hookOwner, orcaCli, publishOptions, selector, workspace } from '../skills/wild-session-renamer/scripts/orca.mjs'
 import { createTerminals } from './terminals'
-import { digest, safeTitle, tryStyle, generate } from '../skills/wild-session-renamer/scripts/naming.mjs'
+import { digest, safeTitle, withoutLinks, tryStyle, generate } from '../skills/wild-session-renamer/scripts/naming.mjs'
 import { defaults, preferences, validPreference, privateText } from '../skills/wild-session-renamer/scripts/styles.mjs'
 export { safeTitle }
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -37,7 +37,7 @@ function conversation(entries: Entry[]) {
 }
 
 export function recentConversation(entries: Entry[]): { role: string; text: string }[] {
-  const recent = conversation(entries).slice(-10)
+  const recent = conversation(entries).slice(-10).map(m => ({ ...m, text: withoutLinks(m.text) }))
   if (recent.length < 2 || recent.at(-1)?.role !== 'assistant' || !recent.some((e) => e.role === 'user')) return []
   if (recent.some((e) => e.text.length > 3000 || PRIVATE.test(e.text))) return []
   return recent
@@ -129,7 +129,8 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
   }
   const inspect = async (id: string, signal: AbortSignal, automatic = false) => {
     const row = await show(id, signal)
-    if (signal.aborted || (row.title && (privateText.test(row.title) || EXCLUDED.test(row.title)))) throw new InspectionError('原标题含敏感或特殊字符，已跳过。')
+    const checkedTitle = automatic ? withoutLinks(row.title) : row.title
+    if (signal.aborted || (checkedTitle && (privateText.test(checkedTitle) || EXCLUDED.test(checkedTitle)))) throw new InspectionError('原标题含敏感或特殊字符，已跳过。')
     if (row.state !== 'done') throw new HistoryPending()
     const history = object(await cli(['agent', 'read', `orca_session_id:${id}`, '--limit', '100'], signal))
     if (history.orcaSessionId !== id || history.kind !== 'chat' || history.agent !== row.agent ||

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { automaticOptions, updateConfig, updateHooks } from '../scripts/claude-hook-config.mjs';
 import { handle } from '../scripts/automatic.mjs';
+import { codexSession } from '../scripts/codex.mjs';
 import { version, terminalOf, workspace } from '../scripts/orca.mjs';
 import { dateLabel, fieldNames, formats, preferences } from '../scripts/styles.mjs';
 
@@ -41,10 +42,15 @@ function fixture(t, host) {
   } };
   const adapter = { read: async () => structuredClone(state), write: async title => { state.title = title; effects.push('history'); } };
   const input = { session_id: id, cwd, transcript_path: join(cwd, id + '.jsonl') };
-  const invoke = (hook_event_name, values, model) => handle({ ...input, hook_event_name, ...values }, opt, adapter, model, runtime);
+  const invoke = (hook_event_name, values, model) => {
+    const payload = { ...input, hook_event_name, ...values };
+    const session = runtime.rpc ? codexSession(runtime.rpc, payload) : adapter;
+    return handle(payload, opt, session, model, runtime);
+  };
   const start = (source = 'startup') => invoke('SessionStart', { source });
   async function turn(prompt, change = () => {}, fields = { object: '登录页', summary: '布局检查' }) {
     const round = { [host === 'claude' ? 'prompt_id' : 'turn_id']: randomUUID() };
+    if (runtime.thread) runtime.thread.turns[0].id = round.turn_id;
     await invoke('UserPromptSubmit', { ...round, prompt });
     const reply = '已检查登录页布局。';
     state.messages.push({ role: 'user', text: prompt }, { role: 'assistant', text: reply });
@@ -53,7 +59,7 @@ function fixture(t, host) {
     });
     await Promise.all([stop(),stop()]);
   }
-  return { state, effects, env, row, term, start, turn, runtime, prefs,
+  return { state, effects, env, row, term, start, turn, runtime, prefs, input,
     status: () => JSON.parse(readFileSync(join(cwd, 'wild-session-renamer', `${host}-${id}.json`))).status };
 }
 
@@ -107,6 +113,73 @@ for (const host of ['claude','codex']) {
     }
   });
 }
+
+test('Codex 线程读写与 Orca 标签分别读回；链接不进入模型或写入请求', async t => {
+  const f = fixture(t, 'codex');
+  const prompt = '检查登录页布局 https://example.org/?token=123456';
+  f.row.title = prompt;
+  const thread = f.runtime.thread = { id:f.input.session_id, name:null, source:'cli', cwd:f.input.cwd,
+    path:f.input.transcript_path, turns:[{ status:'completed', items:[
+      {type:'userMessage',content:[{type:'text',text:prompt}]}, {type:'agentMessage',text:'已检查登录页布局。'}
+    ] }] };
+  writeFileSync(thread.path, '');
+  f.runtime.rpc = async (method, args) => {
+    assert.equal(args.threadId, thread.id);
+    if (method === 'thread/read') return { thread };
+    assert.equal(method, 'thread/name/set'); thread.name = args.name; f.effects.push('history');
+  };
+  let context;
+  await f.start(); await f.turn(prompt, ctx => { context = ctx; });
+  assert.deepEqual(f.effects, ['codex','history','tab']);
+  assert.doesNotMatch(JSON.stringify(context), /https|example|token|123456/);
+  assert.equal(thread.name, '登录页（布局检查）'); assert.equal(f.row.title, thread.name);
+});
+
+test('Claude 原生 ai-title：KEEP 时只同步标签，不重写历史，后续手动改标签停止管理', async t => {
+  const f = fixture(t, 'claude');
+  const title = '公众号内容内核与系列专题规划';
+  const prompt = '关于[系列选题](https://example.org/doc?token=123456)，有什么建议？';
+  await f.start();
+  f.row.title = prompt;
+  Object.assign(f.state, { source: 'auto', autoTitle: title });
+  let context;
+  await f.turn(prompt, ctx => { context = ctx; }, 'KEEP');
+  assert.equal(context.title, title);
+  assert.doesNotMatch(JSON.stringify(context), /https|example|token|123456/);
+  assert.deepEqual(f.effects, ['claude','tab']);
+  assert.equal(f.status(), 'synced'); assert.equal(f.row.title, title);
+  f.row.title = '手动固定';
+  await f.turn('讨论其他方向');
+  assert.equal(f.status(), 'manual'); assert.equal(f.effects.length, 2);
+});
+
+test('Claude 仅同步也要核对来源、原文、绑定和时效；不能覆盖未知标题', async t => {
+  for (const action of ['unsafe','unknown','manual','tab','prompt','answer','native','history','pane','stale']) {
+    const f = fixture(t, 'claude');
+    await f.start(); await f.turn('你好');
+    Object.assign(f.state, { source: 'auto', autoTitle: '公众号专题规划' });
+    if (action === 'unsafe') f.state.autoTitle = '参考 https://example.org';
+    if (action === 'unknown') f.state.source = 'unknown';
+    if (action === 'manual') f.state.title = f.state.autoTitle;
+    if (action === 'tab') f.row.title = '固定标题';
+    const cli = f.runtime.cli;
+    let reads = 0;
+    f.runtime.cli = async args => {
+      const data = await cli(args);
+      if (args[0] === 'agent' && args[1] === 'read') {
+        if (action === 'prompt') data.entries.at(-2).text = '讨论策划 https://example.org/other';
+        if (action === 'answer' || action === 'history' && ++reads > 1) data.entries.at(-1).text = '另一条回答';
+      }
+      return data;
+    };
+    await f.turn('讨论策划 https://example.org/doc', () => {
+      if (action === 'native') f.state.autoTitle = '新的原生自动标题';
+      if (action === 'pane') f.term.incarnationId = 'new';
+      if (action === 'stale') f.state.revision++;
+    }, 'KEEP');
+    assert.ok(!f.effects.includes('tab') && !f.effects.includes('history'), action);
+  }
+});
 
 test('显示名相同不能授权，异地、分屏、连接中断或其他代理均拒绝', async t => {
   const f = fixture(t, 'claude');

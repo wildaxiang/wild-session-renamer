@@ -20,28 +20,53 @@ export function safeTitle(text, max = 36, min = 4) {
     !/[\[\]]/u.test(value.replace(/\[[^\[\]]+\]/gu, '')) ? value : null;
 }
 
+// 只清理命名副本，原文仍用于核对轮次、会话和手动改名。裸链不能在参数中的括号、逗号等处截断。
+export function withoutLinks(text) {
+  if (typeof text !== 'string' || !/https?:\/\//iu.test(text)) return text;
+  let ambiguous = false;
+  const cleaned = text
+    .replace(/!?\[([^\[\]\n]*)\]\(\s*(?:<https?:\/\/[^>\n]+>|https?:\/\/(?:[^\s()]|\([^\s()]*\))+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/giu, '$1')
+    // 中文分隔符后若仍有查询参数或片段，不能把它们误当作正文。
+    .replace(/<https?:\/\/[^<>\s]+>|https?:\/\/(?:(?!https?:\/\/)[^\s<>`])+/giu, link => {
+      if (link.startsWith('<')) return ' ';
+      const boundary = /[，。！？；：、【】（）「」『』“”]/u.exec(link);
+      if (!boundary) return ' ';
+      const tail = link.slice(boundary.index);
+      if (/[&#=]|\?\S/u.test(tail)) ambiguous = true;
+      return ' ' + tail;
+    })
+    .replace(/(?:（\s*）|【\s*】|「\s*」|“\s*”)/gu, ' ')
+    .replace(/[ \t]+/gu, ' ').replace(/ +(?=[，。！？；：、])/gu, '').trim()
+    .replace(/^[，。！？；：、\s]+|[，；：、\s]+$/gu, '').trim();
+  // 无法确定链接边界时保留原有敏感拦截，不外发潜在参数或绕过正文筛查。
+  if (ambiguous) return text;
+  return /[\p{L}\p{N}]/u.test(cleaned) ? cleaned : '';
+}
+
 export function skipPrompt(text) {
+  text = withoutLinks(text);
   return typeof text !== 'string' || !text.trim() || /^[!/<>\[]/u.test(text.trim()) || ack.test(text.trim()) || privateText.test(text);
 }
 
 // 路径只出现在回复时，整条回复留在本地（避免泄漏带空格的路径、文件名和相邻信息）。
-// 若还包含其他敏感线索，不降级发送该轮；用户输入始终按原始全文检查。
+// 若还包含其他敏感线索，不降级发送该轮；去链后仍检查全文，再截取片段。
 function safeAnswer(text) {
   if (sensitiveText.test(text)) return null;
   return localPath.test(text) ? '' : text;
 }
 
 export function contextFor(messages, title) {
+  title = withoutLinks(title);
   if (typeof title !== 'string' || privateText.test(title) || title.length > 160) return null;
   const turns = [];
   for (const msg of messages) {
     if (typeof msg.text !== 'string' || !msg.text.trim()) continue;
-    if (msg.role === 'user') turns.push({ user: msg.text.trim(), assistant: '' });
-    if (msg.role === 'assistant' && turns.length) turns.at(-1).assistant = msg.text.trim();
+    if (msg.role === 'user') turns.push({ user: withoutLinks(msg.text.trim()), assistant: null });
+    if (msg.role === 'assistant' && turns.length) turns.at(-1).assistant = withoutLinks(msg.text.trim());
   }
   const last = turns.at(-1);
-  if (!last?.assistant || skipPrompt(last.user) || safeAnswer(last.assistant) === null) return null;
-  const clean = t => t.assistant && !skipPrompt(t.user) && safeAnswer(t.assistant) !== null;
+  if (last?.assistant == null || skipPrompt(last.user) || safeAnswer(last.assistant) === null) return null;
+  const clean = t => t.assistant !== null && !skipPrompt(t.user) && safeAnswer(t.assistant) !== null;
   const recent = turns.slice(-5).filter(clean);
   const goal = turns.find(clean)?.user || '';
   return { goal: goal.slice(0, 240), title, turns: recent.map(t => ({
@@ -58,9 +83,12 @@ export function styleKey(options) {
 
 function localTitle({ messages, title, project, restyle = false }, options) {
   // 本地模式只从当前请求取词。上轮回答里常有路径、链接，不应连带屏蔽后续的正常任务。
+  if (messages.at(-1)?.role !== 'assistant' || !messages.at(-1).text?.trim()) return null;
+  title = withoutLinks(title);
+  messages = messages.map(m => ({ ...m, text: withoutLinks(m.text) }));
   const user = messages.findLast(m => m.role === 'user')?.text?.trim();
   const last = messages.at(-1);
-  if (last?.role !== 'assistant' || !last.text?.trim() || skipPrompt(user) || typeof title !== 'string' || privateText.test(title)) return null;
+  if (skipPrompt(user) || typeof title !== 'string' || privateText.test(title)) return null;
   const prompts = messages.filter(m => m.role === 'user' && !skipPrompt(m.text));
   const question = /^(?:排查|查一下|继续排查|分析一下)$/u.test(user) ? prompts.at(-2)?.text.trim() : user;
   const missing = question?.match(/^(?:为什么|为何|怎么)(?:没有看到|没看到|没有收到|没收到|找不到|没有|不见了)([^，。！？!?\n]{2,24})[？?。]*$/u);

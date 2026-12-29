@@ -60,11 +60,35 @@ test('问句后接两字追问：两轮回复含本机路径，保留安全提�
   assert.deepEqual(calls, [{goal:messages[0].text, title:'', turns:[{ user:messages[0].text, assistant:'' }, { user:'排查', assistant:'' }]}]);
   assert.equal(await decide(snapshot, {}), title);
   assert.equal(await decide(snapshot, { method:'smart',template:'format',format:'outcome' }, undefined, () => calls.push('unexpected')), null);
-  for (const extra of [' 密钥', ' user@example.org', ' 1234567', ' https://example.org']) {
+  for (const extra of [' 密钥', ' user@example.org', ' 1234567', ' https://example.org，密码']) {
     messages[3].text = '/home/example/notes' + extra;
     assert.equal(await decide(snapshot, {method:'smart'}, undefined, () => calls.push('unexpected')), null);
   }
   assert.equal(calls.length, 1);
+});
+
+const link = `https://sample.feishu.cn/docx/NEVER_SEND${'x'.repeat(700)}?token=123456&code=(abc)#fragment`;
+
+test('去链先于截断，保留 Markdown 标签和中文正文，不复用纯链接前的旧任务', async () => {
+  const question = `整理[系列专题](${link} "说明")，参考${link}、<HTTP://example.org/a>。请规划后续选题`;
+  const messages = [...pair(`设计公众号 ${link}`), ...pair(question)];
+  messages[3].text = `请看${link}；结论见[规划](${link})`;
+  const data = contextFor(messages, question);
+  assert.equal(data.goal, '设计公众号');
+  assert.match(data.title, /整理系列专题.*请规划后续选题/);
+  assert.match(data.turns.at(-1).assistant, /结论见规划/);
+  assert.doesNotMatch(JSON.stringify(data), /https?|example|feishu|NEVER_SEND|xxx|abc|fragment|说明|token|123456/i);
+  for (const text of [link, `${link}，<${link}>。`, `[${link}](${link})`, `密码 ${link}`, `[验证码](${link})`,
+    `${link}，${'工作'.repeat(400)} user@example.org`, `检查登录 ${link} /Users/test/docs`]) {
+    assert.equal(contextFor([...messages, ...pair(text)], ''), null);
+  }
+  for (const prompt of [`检查[登录页布局](${link})`, `（${link}）请检查登录页布局`, `${link}，检查登录页布局；${link}`]) {
+    assert.equal(await decide({title:'', messages:pair(prompt)}, {}), '登录页布局 · 检查');
+  }
+  assert.equal(contextFor(pair(`检查登录页 ${link}，密码=abc`), ''), null);
+  assert.equal(contextFor(pair('检查登录页 https://example.org/?q=（草稿）&code=abc'), ''), null);
+  assert.equal(await decide({title:'', agent:'claude', messages}, {method:'smart'}, undefined,
+    () => JSON.stringify({object:'登录页',summary:'https://bad.org'})), null);
 });
 
 test('Claude SDK 的 customTitle 与 ai-title 相同时可接管；同名手改、错会话和坏记录受保护', t => {
@@ -121,6 +145,16 @@ function fixture(t, host, flags = '', runtime = { env: {} }) {
 }
 
 for (const host of ['claude', 'codex']) {
+  test(`${host} 提交与 Stop 仍用完整原文配对，模型和历史只收到去链内容`, async t => {
+    const f = fixture(t, host, 'smart');
+    await f.start();
+    const calls = [];
+    const model = ctx => { calls.push(ctx); return '{"object":"公众号","summary":"选题规划"}'; };
+    await (await f.submit(link))(model);
+    await (await f.submit(`[公众号](${link})，规划选题`, `已完成 ${link}`))(model);
+    assert.deepEqual(calls, [{goal:'公众号，规划选题', title:'', turns:[{user:'公众号，规划选题', assistant:'已完成'}]}]);
+    assert.deepEqual(f.writes, ['公众号 · 选题规划']);
+  });
   test(`${host} 共享样式下一轮生效，未授权 AI 只做本地提取，不读取 Orca 会话`, async t => {
     let state = { method:'smart', template:'format', format:'bracket' };
     const runtime = { env:{}, bridgeState:()=>state, cli:()=>assert.fail('不能操作 Orca') };

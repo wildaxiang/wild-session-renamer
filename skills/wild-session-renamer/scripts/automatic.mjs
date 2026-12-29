@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { basename, dirname, join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
-import { decide, digest, skipPrompt, styleKey, uuid } from './naming.mjs';
+import { contextFor, decide, digest, safeTitle, skipPrompt, styleKey, uuid } from './naming.mjs';
 import { codexSession, withCodex } from './codex.mjs';
 import { bridgeOptions, bridgeState, standalonePreferences, orcaCli, pluginActive, terminalOf, terminalScope, renameTab } from './orca.mjs';
 
@@ -57,7 +57,9 @@ function claudeSession(sdk, input, config) {
       if (!revision) return null;
       const source = claudeTitleSource(input, config, info.customTitle ?? '', revision);
       if (source === 'unknown') return null;
-      return { title: source === 'custom' ? info.customTitle : '', summary: info.summary, source, revision, messages };
+      // ai-title 不是本工具写入的 custom-title，单独保留以便复核变化和仅同步标签。
+      return { title: source === 'custom' ? info.customTitle : '', autoTitle: source === 'auto' ? info.customTitle : '',
+        summary: info.summary, source, revision, messages };
     },
     write: title => sdk.renameSession(id, title, { dir }),
   };
@@ -190,7 +192,14 @@ export async function handle(input, options, adapter, model, runtime = {}) {
     }
     if (!before || !current()) return update({ status: 'unverified' });
     if (before.title !== state.owned) return update({ locked: true, status: 'manual' });
-    let tab;
+    const autoTitle = host === 'claude' && before.source === 'auto' && !state.owned &&
+      safeTitle(before.autoTitle) === before.autoTitle ? before.autoTitle : '';
+    if (ref && live && live !== state.owned && live !== state.displayed && live !== autoTitle) return update({ status: 'unverified' });
+    let tab, history;
+    const readHistory = async () => {
+      const { orcaSessionId, agent, kind, state, entries } = await cli(['agent','read',`orca_session_id:${tab.id}`,'--limit','100']);
+      return { orcaSessionId, agent, kind, state, entries };
+    };
     if (ref) {
       // 终端事件可能晚于 Stop。只重读状态，不重试改名。
       for (const ms of [0, 300, 800, 1600]) {
@@ -203,11 +212,11 @@ export async function handle(input, options, adapter, model, runtime = {}) {
       if (state.tabBinding && state.tabBinding !== tab.binding) return update({ status: 'stale' });
       // 未被接管的终端须能从同一原生会话核实原标题。不要覆盖外部固定标签。
       const prompts = before.messages.filter(m => m.role === 'user' && !/^\s*[<!/]/u.test(m.text));
-      const initial = ['', before.summary, prompts[0]?.text, prompts.at(-1)?.text];
+      const initial = ['', before.summary, autoTitle, prompts[0]?.text, prompts.at(-1)?.text];
       if (state.tabTitle && tab.title !== state.tabTitle) return update({ locked: true, status: 'manual' });
       // 初始标签可能仍在同步。未知来源不写，也不能据此永久锁为手动改名。
       if (!state.tabTitle && !initial.includes(tab.title)) return update({ status: 'unverified-tab' });
-      const history = await cli(['agent','read',`orca_session_id:${tab.id}`,'--limit','100']);
+      history = await readHistory();
       const user = history.entries?.findLast(m => m.kind === 'message' && m.role === 'user');
       if (history.orcaSessionId !== tab.id || history.agent !== host || history.kind !== 'terminal' || history.state !== 'done' ||
           !user?.text || digest(user.text.trim()) !== state.prompt) return update({ status: 'unverified' });
@@ -216,11 +225,17 @@ export async function handle(input, options, adapter, model, runtime = {}) {
     update({ status: 'evaluating' });
     let fallback = false, reason = 'keep';
     const appliedStyle = state.owned ? state.appliedStyle ?? '' : undefined;
-    const title = await decide({ ...before, appliedStyle, agent: host, project: basename(realpathSync(input.cwd)) }, prefs, undefined, model, (_message, code) => {
+    const snapshot = { ...before, title: autoTitle || before.title, appliedStyle, agent: host, project: basename(realpathSync(input.cwd)) };
+    const title = await decide(snapshot, prefs, undefined, model, (_message, code) => {
       if (code === 'fallback') fallback = true;
       reason = code || 'incomplete-config';
     });
-    if (!title) return update({ status: reason, fallback,
+    // 没生成新标题不代表标签已同步。只镜像同一轮已核实的原生自动标题，不把它写成手动标题。
+    const answer = history?.entries.findLast(m => m.kind === 'message');
+    const mirror = !title && tab && autoTitle && !fallback && ['keep','unchanged'].includes(reason) &&
+      contextFor(before.messages, autoTitle) && answer?.role === 'assistant' &&
+      answer.text?.trim() === input.last_assistant_message.trim();
+    if (!title && !mirror) return update({ status: reason, fallback,
       ...(reason === 'unchanged' && state.owned && !fallback && allowed() ? { appliedStyle: styleKey(prefs) } : {}) });
     if (!allowed()) return update({ status: 'stale' });
     const fresh = await session.read();
@@ -231,10 +246,17 @@ export async function handle(input, options, adapter, model, runtime = {}) {
       const check = await terminalOf(cli, tab);
       if (check?.binding !== tab.binding || check.state !== 'done' || !allowed()) return update({ status: 'stale' });
       if (check.title !== tab.title) return update({ locked: true, status: 'manual' });
+      if (mirror && digest(await readHistory()) !== digest(history)) return update({ status: 'stale' });
       // Orca 复核涉及多次 CLI 调用，此时原生历史可能已变化。
       const final = await session.read();
       if (final && final.title !== state.owned) return update({ locked: true, status: 'manual' });
       if (!final || digest(final) !== digest(before) || !allowed()) return update({ status: 'stale' });
+    }
+    if (mirror) {
+      if (tab.title !== autoTitle && !await renameTab(cli, tab, autoTitle, allowed)) {
+        return update({ locked: true, status: 'tab-unconfirmed' });
+      }
+      return update({ tabBinding: tab.binding, tabTitle: autoTitle, status: 'synced' });
     }
     try {
       await session.write(title);
