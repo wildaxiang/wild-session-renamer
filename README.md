@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/wildaxiang/wild-session-renamer"><img src="docs/badges/star.svg" alt="Star on GitHub"></a>
-  <a href="CHANGELOG.md"><img src="docs/badges/preview.svg" alt="0.7.3 预览版"></a>
+  <a href="CHANGELOG.md"><img src="docs/badges/preview.svg" alt="0.7.4 预览版"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT 许可证"></a>
 </p>
 <p align="center">Claude Code · Codex CLI · Orca 原生聊天与终端</p>
@@ -28,37 +28,43 @@
 
 ### 在 Claude Code 或 Codex 里使用
 
-**不需要 Orca。** 把下面这段话发给当前工具，默认使用本地提取，不额外调用模型：
+**首次安装即开启，不需要 Orca，也不用再调用 Skill。** 默认在本地提取主题，语言自动，标题采用「对象 · 操作」，长度适中。独立终端不额外调用模型；已连接 Orca 的终端跟随插件偏好。
+
+**让 AI 安装（推荐）**。在要使用的工具里发送这一句：
 
 ```text
-请从 https://github.com/wildaxiang/wild-session-renamer 为当前工具安装独立 Skill。
-按 skills/wild-session-renamer/SKILL.md 运行安装器，启用本地提取和结构化自动命名。
-先核对来源和已有配置，修改前说明范围并备份。遇到命名冲突先停下，不改旧会话。
-安装后检查状态，告诉我还需要亲自确认什么。
+请从 https://github.com/wildaxiang/wild-session-renamer 按 README 为当前工具安装会话自动命名，允许配置用户级 Hook。
 ```
 
-安装后重开工具。**Codex 用户还需在 `/hooks` 核对并信任**本工具的 `SessionStart`、`UserPromptSubmit` 和 `Stop`，命令变更后可能需要重新信任。这是对本地命令的授权，不是每轮确认标题。
+**或直接用命令行安装**。需要 Git、Node.js 22+ 和 npm。按当前工具选一条，确认来源后运行：
 
-**验证是否生效**：新建会话，发送「请帮我检查登录页布局」。回答结束后，在 Claude Code 的 `/resume` 或 Codex 会话历史里查看。默认本地提取应显示 **登录页布局 · 检查**。只复制 Skill 文件、没有启用 Hook，不会自动改名。
+```sh
+# Claude Code
+npx github:wildaxiang/wild-session-renamer#v0.7.4 claude
+
+# Codex CLI
+npx github:wildaxiang/wild-session-renamer#v0.7.4 codex
+```
+
+安装器只为指定工具安装 Skill、准备依赖并注册三个用户级 Hook。修改已有配置前先备份，发现其他命名工具冲突时停止，不批量修改历史。
+
+**安装后重开工具。** Codex 用户还需本人在 `/hooks` 核对并信任 `SessionStart`、`UserPromptSubmit` 和 `Stop`，命令变更后可能需要重新信任。无需每轮确认。
+
+**验证**：新建会话，发送「请帮我检查登录页布局」。回答结束后，在 Claude Code 的 `/resume` 或 Codex 会话历史中查看，默认应显示 **登录页布局 · 检查**。
 
 <details>
-<summary>自己用命令行安装</summary>
+<summary>从源码安装 / 给 AI 助手的安装步骤</summary>
 
-需要 Git、Node.js 22 或更高版本；Claude Code 还需要 npm。选择合适的位置克隆仓库，进入 [Skill 目录](skills/wild-session-renamer/)：
+先核对来源与已有配置，按[安装指南](skills/wild-session-renamer/SKILL.md)操作。使用新的临时目录，不覆盖已有文件。以下两条安装命令只选一条：
 
 ```sh
 git clone --depth 1 https://github.com/wildaxiang/wild-session-renamer.git
 cd wild-session-renamer/skills/wild-session-renamer
+node install.mjs claude
+node install.mjs codex
 ```
 
-核对来源和脚本后，按工具选一行。安装器会准备独立副本和依赖，修改已有配置前先备份。默认本地提取，不额外调用模型。
-
-```sh
-node install.mjs install claude
-node install.mjs install codex
-```
-
-然后按上面的步骤重开工具并验证。已克隆仓库时直接进入对应目录，不用重复克隆。
+安装后用 `node install.mjs status claude` 或 `node install.mjs status codex` 检查，说明还需用户完成的步骤。仅复制文件或使用 `npx skills add` 不会注册 Hook，还可能占用安装目录，请勿先执行。遇到同名目录冲突时先核对来源，不直接删除或覆盖。
 
 </details>
 
@@ -135,6 +141,6 @@ node install.mjs install codex orca
 ## 停用和升级
 
 - **停用**：Orca 关闭总开关。独立使用时，在[Skill 目录](skills/wild-session-renamer/)运行 `node install.mjs uninstall claude` 或 `node install.mjs uninstall codex`，然后重开工具。会移除命名 Hook，保留历史标题、保护记录和 Skill 文件。卸载插件前先停用对应的 Orca 专用 Hook。
-- **升级**：让 AI 从同一仓库获取新版，先检查当前安装方式和偏好，再按原范围升级。手动操作时，在干净的源码副本中重跑对应安装命令，独立安装时传入需要保留的偏好。安装器拒绝覆盖陌生或手动改动过的同名副本。旧版 Orca 用户若已启用 AI，升级后新增覆盖的文件夹和终端也会处理问答片段；不希望扩大范围时请先切换为本地提取或关闭总开关。
+- **升级**：让 AI 从同一仓库获取新版，先检查当前安装方式和偏好，再按原范围升级。使用新版安装命令时不追加偏好，会保留已有配置和 Orca 专用范围。已停用且保留安装副本的用户不会自动重新开启。要重新开启独立本地命名，在新版 Skill 目录运行 `node install.mjs install claude '{}'` 或 `node install.mjs install codex '{}'`。安装器拒绝覆盖陌生或手动改动过的同名副本。旧版 Orca 用户若已启用 AI，升级后新增覆盖的文件夹和终端也会处理问答片段；不希望扩大范围时请先切换为本地提取或关闭总开关。
 
 [版本说明与验证范围](CHANGELOG.md) · [Orca 详细说明](plugin/README.md) · [反馈问题](https://github.com/wildaxiang/wild-session-renamer/issues) · [MIT 许可证](LICENSE)

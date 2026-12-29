@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "wild-session-renamer",
   "name": "Wild Session Renamer · 会话自动命名",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "一个开关管理本机 Claude 和 Codex 的原生聊天与单窗格终端标签，无需 Git。升级沿用现有命名方式；AI 模式会发送问答片段，可能消耗额度。",
   "engines": { "orca": ">=1.4.321" },
   "execution": "trusted-worker",

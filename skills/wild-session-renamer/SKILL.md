@@ -5,7 +5,7 @@ description: 安装、调整、检查或停用 Claude Code 和 Codex 的自动�
 
 # 会话自动命名
 
-询问使用方式时先解释，不改配置。明确要自动命名时才安装。用户用自己的语言提出需求即可，不要求写 JSON。Skill 负责一次配置，不需要每次采纳或反复执行命令。
+询问使用方式时先解释，不改配置。明确要求安装本 Skill 时，默认目标是为当前工具开启自动命名，不要只复制文件，也不要求用户再说一次「开启」。若仅要求下载或查看，则不注册 Hook。用户用自己的语言提出需求即可，不要求写 JSON。Skill 负责一次配置，不需要每次采纳或反复执行命令。
 
 ## 安装
 
@@ -15,7 +15,7 @@ description: 安装、调整、检查或停用 Claude Code 和 Codex 的自动�
 - 独立 Claude Code 或 Codex：不需要 Orca。对应参数为 `claude` 或 `codex`。独立安装检测到已连接的 Orca 面板后，Orca 内跟随插件偏好。
 - 只需要同步 Orca 终端的 CLI 历史与标签：插件面板开启自动命名后，为对应宿主运行 `install claude orca` 或 `install codex orca`，不接管独立终端。
 
-确认允许修改用户级配置。Claude 使用 `~/.claude/settings.json`（或 `CLAUDE_CONFIG_DIR`）及其 `skills/wild-session-renamer`，需要 npm 安装锁定版本的 SDK。Codex 使用 `~/.codex/hooks.json`（或 `CODEX_HOME`）和 `~/.agents/skills/wild-session-renamer`。需要 Node.js 22+。先核对仓库来源和安装脚本，勿在源码目录中直接安装依赖。
+先说明用户级配置范围；已有明确授权就继续，否则先确认。Claude 使用 `~/.claude/settings.json`（或 `CLAUDE_CONFIG_DIR`）及其 `skills/wild-session-renamer`，需要 npm 安装锁定版本的 SDK。Codex 使用 `~/.codex/hooks.json`（或 `CODEX_HOME`）和 `~/.agents/skills/wild-session-renamer`。需要 Node.js 22+。先核对仓库来源和安装脚本，勿在源码目录中直接安装依赖。
 
 从 https://github.com/wildaxiang/wild-session-renamer 获取源码。已有干净副本就复用，否则克隆到新的临时目录，不覆盖同名目录。进入仓库的 `skills/wild-session-renamer` 目录，确认有本文件和 `install.mjs`。不要预先复制到用户的技能目录。
 
@@ -23,13 +23,13 @@ description: 安装、调整、检查或停用 Claude Code 和 Codex 的自动�
 
 ```sh
 skill="$PWD"
-node "$skill/install.mjs" install claude
-node "$skill/install.mjs" install codex
+node "$skill/install.mjs" claude
+node "$skill/install.mjs" codex
 ```
 
-不传选项使用本地提取，不额外请求模型。安装器准备独立副本，检查命名冲突，修改已有配置前创建私有 `.bak` 备份。提示目录冲突、文件损坏、权限或依赖错误时停下，不强制覆盖或删除。备份可能含隐私，不上传、不进仓库。
+首次默认本地提取、自动语言、结构化、适中长度，不额外请求模型。安装器准备独立副本，检查命名冲突，修改已有配置前创建私有 `.bak` 备份。提示目录冲突、文件损坏、权限或依赖错误时停下，不强制覆盖或删除。备份可能含隐私，不上传、不进仓库。
 
-重新打开宿主。Codex 由用户在 `/hooks` 核对并信任 `SessionStart`、`UserPromptSubmit` 和 `Stop`，不要代为授信。命令变更后可能需要重新信任。安装成功不等于实际改名成功。
+安装后自动执行下方 `status` 检查并报告配置结果，提示用户重新打开宿主。Codex 由用户在 `/hooks` 核对并信任 `SessionStart`、`UserPromptSubmit` 和 `Stop`，不要代为授信。命令变更后可能需要重新信任。安装成功不等于实际改名成功。
 
 ## 调整与核验
 
@@ -41,7 +41,7 @@ node "$skill/scripts/setup.mjs" preview codex '{"method":"smart","language":"zh"
 ```
 
 - AI 模式会将原标题、可见目标、命名要求及最近最多五轮问答的原文片段发送到本机对应 CLI 配置的模型，可能外发、产生用量。固定来源会跨工具发送。必须先说明并获得明确同意。模型不可用只回退本地，不调用另一服务。敏感筛查不保证识别全部隐私。
-- 独立模式重新 `install` 时一次传入所有需要保留的选项；未传则恢复本地默认。如果当前是 `orca` 专用联动，不改装成独立模式，在 Orca 面板调整即可。参数使用可靠的数组方式传递，不把用户文字拼成 Shell 代码。
+- 无选项升级保留现有偏好和范围；已安装但没有命名 Hook 时保持停用。明确要求重新开启或重置独立模式时运行 `node "$skill/install.mjs" install claude '{}'`（Codex 换为 `codex`）。指定偏好时传入所有要保留的选项，未指定的字段恢复默认。如果当前是 `orca` 专用联动，不改装成独立模式，在 Orca 面板调整即可。参数使用可靠的数组方式传递，不把用户文字拼成 Shell 代码。
 
 | 字段 | 取值 |
 | --- | --- |

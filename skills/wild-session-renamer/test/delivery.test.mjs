@@ -33,6 +33,36 @@ test('单入口：含空格和引号的全新目录安装、备份、重复安�
   assert.equal(setup('uninstall','codex').status,0);assert.deepEqual(JSON.parse(readFileSync(config)),original);
 });
 
+test('单参数安装默认开启本地结构化命名，升级保留偏好及停用状态', t => {
+  const {config,setup}=box(t);
+  const result=setup('codex');
+  assert.equal(result.status,0,result.stderr);
+  assert.match(setup('status','codex').stdout,/3\/3.*本地提取.*结构化/);
+  assert.equal(setup('install','codex','smart,zh,short').status,0);
+  const before=readFileSync(config,'utf8');
+  assert.equal(setup('codex').status,0);
+  assert.equal(readFileSync(config,'utf8'),before);
+  assert.equal(setup('uninstall','codex').status,0);
+  assert.match(setup('install','codex').stdout,/保留停用/);
+  assert.match(setup('status','codex').stdout,/0\/3/);
+  assert.equal(setup('install','codex','{}').status,0);
+  assert.match(setup('status','codex').stdout,/3\/3.*本地提取/);
+});
+
+test('升级时不覆盖缺失或重复的事件', t => {
+  const {config,setup}=box(t);
+  assert.equal(setup('codex').status,0);
+  const settings=JSON.parse(readFileSync(config));
+  const stop=settings.hooks.Stop[0];
+  for (const groups of [[],[stop,stop]]) {
+    settings.hooks.Stop=groups;
+    const before=JSON.stringify(settings);
+    writeFileSync(config,before);
+    assert.notEqual(setup('codex').status,0);
+    assert.equal(readFileSync(config,'utf8'),before);
+  }
+});
+
 test('没有面板授权时不改旧配置；拒绝覆盖未知同名目录', t => {
   const {home,config,setup}=box(t);writeFileSync(config,'{}');
   assert.notEqual(setup('install','codex','orca').status,0);

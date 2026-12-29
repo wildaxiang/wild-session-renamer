@@ -43,6 +43,18 @@ export function automaticOptions(host, config, flags = '', entry = automatic) {
     command: `node ${quote(entry)} ${host} ${quote(config)} ${quote(orcaOnly ? 'orca' : arg)} ${marker}` };
 }
 
+// 状态检查和升级使用同一标准：每个事件恰有一条命令，且参数和安装路径均匹配。
+export function installedOptions(settings, { host, config, marker }, entry = automatic) {
+  const commands = ['SessionStart','UserPromptSubmit','Stop'].map(event =>
+    (settings.hooks?.[event] ?? []).flatMap(group => group.hooks ?? [])
+      .map(h => h.command).filter(c => typeof c === 'string' && c.endsWith(` ${marker}`)));
+  const count = commands.filter(group => group.length).length;
+  const flags = commands[0][0]?.match(/ '(orca|v3:[\w-]+)' # wild-session-renamer:/)?.[1];
+  const saved = flags && automaticOptions(host, config, flags, entry);
+  if (!saved || !commands.every(group => group.length === 1 && group[0] === saved.command)) return { count };
+  return { count, saved, flags };
+}
+
 // 仅在明确要求迁移时，为识别出的旧脚本加环境分流。保留独立终端的原命令及异步设置。
 const previousTitle = '/usr/bin/python3 -I "$HOME/.claude/hooks/session-title/title.py"';
 const oldRoute = `if [ -z "\${ORCA_TERMINAL_HANDLE:-}\${ORCA_STRUCTURED_SESSION:-}" ] && [ "\${CLAUDE_CODE_ENTRYPOINT:-}" != orca ]; then ${previousTitle}; fi`;

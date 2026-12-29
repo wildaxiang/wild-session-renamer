@@ -2,7 +2,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
-import { automaticOptions, isLegacyUpgrade, updateConfig } from './claude-hook-config.mjs';
+import { automaticOptions, installedOptions, isLegacyUpgrade, updateConfig } from './claude-hook-config.mjs';
 import { choices, preview, styleName } from './styles.mjs';
 import { tryStyle } from './naming.mjs';
 import { bridgeState, pluginActive, orcaCli } from './orca.mjs';
@@ -47,19 +47,16 @@ try {
     if (!result.title) process.exitCode = 1;
   } else if (action === 'status') {
     const settings = existsSync(config) ? JSON.parse(readFileSync(config, 'utf8')) : {};
-    const commands = ['SessionStart', 'UserPromptSubmit', 'Stop'].map(event => settings.hooks?.[event]
-      ?.flatMap(group => group.hooks ?? []).find(h => h.command?.endsWith(options.marker))?.command).filter(Boolean);
-    const savedFlags = commands[0]?.match(/ '(orca|v3:[\w-]+)' # wild-session-renamer:/)?.[1];
-    const saved = savedFlags === undefined ? null : automaticOptions(host, config, savedFlags);
-    let mode = commands.length ? '配置不完整或路径已变化，请重新安装' : '未配置';
-    if (saved && commands.length === 3 && commands.every(command => command === saved.command)) {
+    const { count, saved } = installedOptions(settings, options);
+    let mode = count ? '配置不完整、重复或路径已变化，请核对' : '未配置';
+    if (saved) {
       mode = saved.method === 'smart' ? `AI 智能命名（${choices.provider[saved.provider]}，${choices.language[saved.language]}）` : '本地提取';
       mode += `，${styleName(saved.template)}，${choices.length[saved.length] || '不限偏好'}`;
       if (saved.orcaOnly) mode = '仅 Orca 终端，跟随插件设置';
     }
-    console.log(`${config}：已配置 ${commands.length}/3 个自动命名事件，${mode}。此检查不代表宿主已加载或授信。`);
+    console.log(`${config}：已配置 ${count}/3 个自动命名事件，${mode}。此检查不代表宿主已加载或授信。`);
     if (settings.disableAllHooks) console.log('宿主已禁用 Hook，命名不会执行。');
-    else if (saved && commands.length === 3 && commands.every(c => c === saved.command)) await readiness(host, saved);
+    else if (saved) await readiness(host, saved);
   } else {
     if (action === 'install' && host === 'claude') {
       try { await import('@anthropic-ai/claude-agent-sdk'); }

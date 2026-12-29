@@ -8,10 +8,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { executable } from './scripts/cli.mjs';
 import { bridgeState, orcaCli, pluginActive } from './scripts/orca.mjs';
-import { automaticOptions, isLegacyUpgrade, updateHooks } from './scripts/claude-hook-config.mjs';
+import { automaticOptions, installedOptions, isLegacyUpgrade, updateHooks } from './scripts/claude-hook-config.mjs';
 
 const source = dirname(fileURLToPath(import.meta.url));
-const [action, host, flags = '', extra] = process.argv.slice(2);
+const args = process.argv.slice(2);
+if (args.length === 1 && ['claude','codex'].includes(args[0])) args.unshift('install');
+const [action, host, flags = '', extra] = args;
 const configDir = host === 'claude' ? process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude') : process.env.CODEX_HOME || join(homedir(), '.codex');
 const config = join(configDir, host === 'claude' ? 'settings.json' : 'hooks.json');
 const parent = host === 'claude' ? join(configDir, 'skills') : join(homedir(), '.agents', 'skills');
@@ -36,8 +38,7 @@ function fingerprint(root) {
   return hash.digest('hex');
 }
 function setup(folder) {
-  const args = [join(folder,'scripts/setup.mjs'), ...process.argv.slice(2)];
-  const result = spawnSync(process.execPath, args, { stdio: 'inherit', timeout: 60000 });
+  const result = spawnSync(process.execPath, [join(folder,'scripts/setup.mjs'), ...args], { stdio: 'inherit', timeout: 60000 });
   if (result.status !== 0) throw new Error('请按以上提示处理，未确认安装完成。');
 }
 function recognized() {
@@ -51,8 +52,8 @@ function recognized() {
 }
 async function main() {
   const migrate = action === 'install' && host === 'claude' && flags === 'orca' && extra === '--route-legacy';
-  if (!['install','status','uninstall'].includes(action) || !['claude','codex'].includes(host) || process.argv.length > (migrate ? 6 : 5) ||
-      (action !== 'install' && process.argv.length !== 4)) throw new Error('用法：node install.mjs install|status|uninstall claude|codex [smart 或 orca]');
+  if (!['install','status','uninstall'].includes(action) || !['claude','codex'].includes(host) || args.length > (migrate ? 4 : 3) ||
+      (action !== 'install' && args.length !== 2)) throw new Error('用法：node install.mjs install|status|uninstall claude|codex [smart 或 orca]');
   if (process.platform === 'win32' || Number(process.versions.node.split('.')[0]) < 22) throw new Error('请使用 macOS 和 Node.js 22 或更高版本。');
   if (!isAbsolute(configDir)) throw new Error('请使用绝对配置目录。');
   const exists = !!stat(target);
@@ -66,20 +67,34 @@ async function main() {
     if (!exists) { console.log('默认位置没有 Skill，未修改其他安装。'); return; }
     recognized(); setup(target); console.log('自动命名已停用。保留 Skill、已有标题和保护记录。'); return;
   }
-  const options = automaticOptions(host, config, flags, join(target,'scripts/automatic.mjs'));
   const current = stat(config);
   if (current && !current.isFile()) throw new Error('配置不是普通文件，未修改。');
   const settings = current ? JSON.parse(readFileSync(config,'utf8')) : {};
   if (settings.disableAllHooks) throw new Error('宿主已禁用 Hook，未改动。');
-  updateHooks(settings, 'install', { ...options, migrate });
+  const prior = exists ? recognized() : null;
+  const entry = join(exists ? realpathSync(target) : target,'scripts/automatic.mjs');
+  // 无参数升级只复用三个事件完全一致、且指向本安装位置的命令。
+  let options = automaticOptions(host, config, flags, entry);
+  let disabled = false;
+  if (args.length === 2) {
+    const { count, saved, flags: savedFlags } = installedOptions(settings, options, entry);
+    if (count) {
+      if (!saved) throw new Error('已有命名 Hook 不完整、重复或路径不一致，请先核对，未修改。');
+      args.push(savedFlags);
+      options = saved;
+    } else if (exists) {
+      disabled = true;
+      console.log(`保留停用状态。若要重新开启本地命名，请运行 node install.mjs install ${host} '{}'。`);
+    }
+  }
+  if (!disabled) updateHooks(settings, 'install', { ...options, migrate });
   const repair = migrate && exists && bridgeState() === 'missing' && isLegacyUpgrade(settings, options);
   if (options.orcaOnly && !repair && (typeof bridgeState() === 'string' || !await orcaCli(['plugin','list']).then(pluginActive).catch(() => false))) {
     throw new Error('请先打开 Orca 插件面板，确认自动命名已开启，再安装历史同步。现有配置未改动。');
   }
   executable(host);
-  const prior = exists ? recognized() : null;
   const sdkReady = host !== 'claude' || existsSync(join(target, 'node_modules/@anthropic-ai/claude-agent-sdk/package.json'));
-  if (exists && sdkReady && (realpathSync(target) === realpathSync(source) || prior === fingerprint(source))) return setup(target);
+  if (exists && sdkReady && (realpathSync(target) === realpathSync(source) || prior === fingerprint(source))) return disabled ? undefined : setup(target);
   if (exists && !relative(target, source).startsWith('..')) throw new Error('请从独立解压目录升级。');
   mkdirSync(configDir, { mode: 0o700, recursive: true });
   mkdirSync(parent, { mode: 0o700, recursive: true });
@@ -105,7 +120,7 @@ async function main() {
     try {
       if (stat(target)) throw new Error('目标目录已存在，未覆盖。');
       renameSync(stage,target);
-      try { setup(target); } catch (error) { renameSync(target,stage); throw error; }
+      try { if (!disabled) setup(target); } catch (error) { renameSync(target,stage); throw error; }
     } catch (error) {
       if (backup && !stat(target)) renameSync(backup,target);
       throw error;
