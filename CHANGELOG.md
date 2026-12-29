@@ -4,6 +4,8 @@
 
 ## 选择下载包
 
+从仓库首页下载源码即可使用，见[快速开始](README.md#快速开始)。以下文件是预览版的打包产物，供使用发布附件时核对。
+
 - `wild-session-renamer-0.7.3.zip`：完整源码和 Orca 插件，解压后按 README 操作。
 - `wild-session-renamer-skill-0.7.3.zip`：只用 Claude Code 或 Codex 的用户选这个。解压后进入含 `install.mjs` 的目录，运行 `node install.mjs install claude` 或 `node install.mjs install codex`。默认本地提取，不额外调用模型。Codex 需要在 `/hooks` 确认信任。
 - `SHA256SUMS.txt`：两个压缩包的校验值。

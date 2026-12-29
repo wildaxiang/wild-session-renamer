@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/wildaxiang/wild-session-renamer"><img src="docs/badges/star.svg" alt="Star on GitHub"></a>
-  <a href="https://github.com/wildaxiang/wild-session-renamer/releases/tag/v0.7.3"><img src="docs/badges/preview.svg" alt="0.7.3 预览版"></a>
+  <a href="CHANGELOG.md"><img src="docs/badges/preview.svg" alt="0.7.3 预览版"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT 许可证"></a>
 </p>
 <p align="center">Claude Code · Codex CLI · Orca 原生聊天与终端</p>
@@ -24,7 +24,9 @@
 
 ## 快速开始
 
-当前预览版面向 **macOS 本机**。普通文件夹也能用，不需要 Git 仓库。按你想在哪里找回对话，选择对应入口：
+当前预览版面向 **macOS 本机**。普通文件夹也能用，不需要 Git 仓库。
+
+**[下载完整源码 ZIP](https://github.com/wildaxiang/wild-session-renamer/archive/refs/heads/main.zip)**，或在仓库首页选择 **Code → Download ZIP**。解压后按使用场景选择入口：
 
 | 你在哪里聊天 | 想更新什么 | 从这里开始 |
 | --- | --- | --- |
@@ -38,14 +40,14 @@
 **让 AI 帮你安装**，把下面这段话发给正在使用的 Claude Code 或 Codex：
 
 ```text
-请从 https://github.com/wildaxiang/wild-session-renamer/releases/tag/v0.7.3
-下载独立 Skill 包 wild-session-renamer-skill-0.7.3.zip，核对 SHA256SUMS.txt 后解压。
-按包内 SKILL.md 为当前工具启用自动命名，使用本地提取和结构化标题。
+请从 https://github.com/wildaxiang/wild-session-renamer 的 main 分支获取完整的
+skills/wild-session-renamer 目录，先核对来源和安装脚本。
+按其中的 SKILL.md 为当前工具启用自动命名，使用本地提取和结构化标题。
 修改用户配置前说明范围并备份。已有其他命名工具时先停下，不改我的历史。
 安装后检查状态，告诉我还有哪些操作需要我亲自确认。
 ```
 
-**也可以自己安装。** 准备 Node.js 22 或更高版本，Claude Code 还需要 npm。下载 [独立 Skill 包](https://github.com/wildaxiang/wild-session-renamer/releases/download/v0.7.3/wild-session-renamer-skill-0.7.3.zip)，解压后进入含 `install.mjs` 的目录。使用源码时进入 [Skill 目录](skills/wild-session-renamer/)。按工具选一行：
+**也可以自己安装。** 准备 Node.js 22 或更高版本，Claude Code 还需要 npm。解压完整源码后，进入 [skills/wild-session-renamer](skills/wild-session-renamer/) 目录，确认能看到 `install.mjs`。如果使用独立 Skill 包，直接进入含 `install.mjs` 的目录。按工具选一行：
 
 ```sh
 node install.mjs install claude
@@ -58,7 +60,7 @@ node install.mjs install codex
 
 ### 在 Orca 里使用
 
-使用 Orca 1.4.321 或更高版本。下载 [Orca 完整插件包](https://github.com/wildaxiang/wild-session-renamer/releases/download/v0.7.3/wild-session-renamer-0.7.3.zip)，解压后进入含 `orca-plugin.json` 的根目录，不是 `plugin/` 子目录。运行：
+使用 Orca 1.4.321 或更高版本。解压完整源码或插件包后，进入含 `orca-plugin.json` 的根目录，不是 `plugin/` 子目录。运行：
 
 ```sh
 orca plugin install "$PWD" --json
@@ -70,7 +72,7 @@ orca plugin install "$PWD" --json
 
 ### 同步 Orca 终端和会话历史
 
-**终端标签不是会话历史。** 如果还想在 Claude Code 的 `/resume` 或 Codex 历史里搜到相同的标题，先打开插件总开关，再进入独立 Skill 包的 `install.mjs` 所在目录。只想在 Orca 内启用时，按工具选一行：
+**终端标签不是会话历史。** 如果还想在 Claude Code 的 `/resume` 或 Codex 历史里搜到相同的标题，先打开插件总开关，再进入源码中的 [Skill 目录](skills/wild-session-renamer/) 或独立 Skill 包的 `install.mjs` 所在目录。只想在 Orca 内启用时，按工具选一行：
 
 ```sh
 node install.mjs install claude orca
@@ -113,4 +115,4 @@ node install.mjs install codex orca
 - **停用**：Orca 关闭总开关。独立使用时，在 Skill 包目录运行 `node install.mjs uninstall claude` 或 `node install.mjs uninstall codex`，然后重开工具。会移除命名 Hook，保留历史标题、保护记录和 Skill 文件。卸载插件前先停用对应的 Orca 专用 Hook。
 - **升级**：用新版安装包重跑对应安装命令。独立安装时传入需要保留的偏好。安装器拒绝覆盖陌生或手动改动过的同名副本。旧版 Orca 用户若已启用 AI，升级后新增覆盖的文件夹和终端也会处理问答片段；不希望扩大范围时请先切换为本地提取或关闭总开关。
 
-[版本说明与校验文件](https://github.com/wildaxiang/wild-session-renamer/releases/tag/v0.7.3) · [验证范围](CHANGELOG.md) · [Orca 详细说明](plugin/README.md) · [反馈问题](https://github.com/wildaxiang/wild-session-renamer/issues) · [MIT 许可证](LICENSE)
+[版本说明与验证范围](CHANGELOG.md) · [Orca 详细说明](plugin/README.md) · [反馈问题](https://github.com/wildaxiang/wild-session-renamer/issues) · [MIT 许可证](LICENSE)
