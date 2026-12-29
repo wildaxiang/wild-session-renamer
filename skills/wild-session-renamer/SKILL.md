@@ -47,7 +47,7 @@ node "$skill/scripts/setup.mjs" preview codex '{"method":"smart","language":"zh"
 | `language` | `auto`、`zh`、`zh-Hant`、`en`、`ja`、`ko`、`custom`（另填 `customLanguage`） |
 | `template` | `object` 结构化、`natural` 自然简洁、`topic` 极简、`category` 分类、`date` 日期、`format` 自定义固定格式 |
 | `format` | `middle` 中点、`bracket` 括号、`dash` 倒序、`simple` 仅主题、`category` 分类、`dated` 日期、`outcome` 成果 |
-| `length` | `short` 简短、`medium` 适中、`long` 详细；按语言调整，不截词、不二次调用 |
+| `length` | `short` 简短、`medium` 适中、`long` 详细；按正文语言调整，日期、分类和分隔符另计，不截词、不二次调用 |
 
 检验时新建专用测试聊天：「你好」保留 →「请帮我检查登录页布局」本地提取为「登录页布局 · 检查」→「继续」不改 → 手动改名后不再干预。分别核对原生历史、标签；不要在日常聊天中代做改名测试。
 

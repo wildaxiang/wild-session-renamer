@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { automaticOptions, updateConfig, updateHooks } from '../scripts/claude-hook-config.mjs';
 import { handle } from '../scripts/automatic.mjs';
 import { version, terminalOf, workspace } from '../scripts/orca.mjs';
+import { dateLabel, fieldNames, formats, preferences } from '../scripts/styles.mjs';
 
 function fixture(t, host) {
   const cwd = mkdtempSync(join(tmpdir(), 'wsr-orca-'));
@@ -45,9 +46,10 @@ function fixture(t, host) {
   async function turn(prompt, change = () => {}, fields = { object: '登录页', summary: '布局检查' }) {
     const round = { [host === 'claude' ? 'prompt_id' : 'turn_id']: randomUUID() };
     await invoke('UserPromptSubmit', { ...round, prompt });
-    state.messages.push({ role: 'user', text: prompt }, { role: 'assistant', text: '完成检查' });
-    const stop = () => invoke('Stop', { ...round, last_assistant_message: '完成检查' }, (ctx, options) => {
-      effects.push(options.provider); change(); return JSON.stringify(fields);
+    const reply = '已检查登录页布局。';
+    state.messages.push({ role: 'user', text: prompt }, { role: 'assistant', text: reply });
+    const stop = () => invoke('Stop', { ...round, last_assistant_message: reply }, (ctx, options) => {
+      effects.push(options.provider); change(ctx, options); return typeof fields === 'string' ? fields : JSON.stringify(fields);
     });
     await Promise.all([stop(),stop()]);
   }
@@ -140,4 +142,59 @@ test('旧个人 Hook 默认拒绝并存，显式分流只改精确匹配项，�
   assert.match(configured.hooks.Stop[0].hooks[0].command, /ORCA_TERMINAL_HANDLE/);
   assert.equal(configured.hooks.Stop[0].hooks[0].async, true);
   assert.deepEqual(updateHooks(configured, 'uninstall', options).settings, original);
+});
+
+const allStyles = ['object','natural','topic','category','date', ...Object.keys(formats).map(key => `format:${key}`)];
+const expected = ['登录页 · 布局检查','检查登录页布局','登录页布局','[开发] 检查登录页布局',`${dateLabel()} 检查登录页布局`,
+  '登录页 · 布局检查','登录页（布局检查）','布局检查 — 登录页','登录页布局','开发 · 登录页 · 布局检查',`${dateLabel()} · 登录页布局`,'登录页 · 已检查'];
+for (const host of ['claude','codex']) {
+  test(`${host} 同一受管会话连续切换十二种样式和三档长度，逐轮核对模型入参、两端写回和去重`, async t => {
+    const f = fixture(t, host); await f.start(); await f.turn('你好');
+    const values = {object:'登录页', summary:'布局检查', natural:'检查登录页布局', topic:'登录页布局', category:'[开发]', result:'已检查'};
+    let n = 0;
+    for (const length of ['short','medium','long']) for (const [i, style] of allStyles.entries()) {
+      const [template, format] = style.split(':');
+      const provider = ['follow','claude','codex'][n % 3];
+      const prefs = preferences({method:'smart', template, format, length, provider});
+      f.runtime.options = () => prefs;
+      const fields = Object.fromEntries(fieldNames(prefs).map(k => [k, values[k]]));
+      const inputs = [];
+      await f.turn('请检查登录页布局', (ctx, options) => inputs.push([!!ctx.restyle,options.provider,options.length]), fields);
+      assert.deepEqual(inputs, [[n > 0, provider === 'follow' ? host : provider, length]], style);
+      assert.equal(f.state.title, expected[i], style); assert.equal(f.row.title, expected[i], style);
+      assert.equal(f.effects.length, ++n * 3); assert.equal(f.status(), 'renamed');
+    }
+    f.runtime.options = () => null; await f.turn('检查登录页布局'); assert.equal(f.effects.length, n * 3);
+  });
+  test(`${host} 本地模式切换格式不因主题相同跳过，不调用模型，未知标签不能抢写或误锁`, async t => {
+    const f = fixture(t, host); await f.start(); f.prefs.method = 'local'; f.row.title = '未知标签';
+    await f.turn('请检查登录页布局'); assert.equal(f.status(), 'unverified-tab'); assert.deepEqual(f.effects, []);
+    f.row.title = '请检查登录页布局';
+    for (const style of allStyles) {
+      const [template,format] = style.split(':');
+      f.runtime.options = () => preferences({method:'local', template, format, length:'short'});
+      const old = f.state.title;
+      await f.turn('请检查登录页布局');
+      assert.notEqual(f.state.title, old, style); assert.equal(f.state.title, f.row.title); assert.equal(f.status(),'renamed');
+    }
+    assert.equal(f.effects.length, 24); assert.ok(f.effects.every(x => x === 'history' || x === 'tab'));
+  });
+  test(`${host} 分类标签超长与不安全返回分开报告；模型保留、取消和手动标题都不能强制重排`, async t => {
+    const f = fixture(t, host); await f.start();await f.turn('你好'); await f.turn('检查登录页布局');
+    f.prefs.template = 'category';
+    for (const [fields, status] of [[{category:'开发',natural:'超长内容'.repeat(8)},'too-long'],
+      [{category:'开发',natural:'密钥不应展示'},'unsafe-title'],['KEEP','keep']]) {
+      await f.turn('检查登录页布局', undefined, fields); assert.equal(f.status(),status); assert.equal(f.row.title,'登录页（布局检查）');
+    }
+    f.row.title = '自定义名称';await f.turn('检查登录页布局');assert.equal(f.status(),'manual');
+    assert.equal(f.effects.filter(x => x === 'history').length,1);
+  });
+}
+
+
+test('新长度下标题仍合适则更新样式记录，不要求下一轮重复更改，也不重写两端',async t => {
+  const f = fixture(t,'claude');await f.start();await f.turn('你好');await f.turn('请检查登录页布局');
+  f.prefs.length = 'short';const changes = [];
+  for (let i=0;i<2;i++) await f.turn('检查登录页布局', ctx => changes.push(!!ctx.restyle));
+  assert.deepEqual(changes,[true,false]);assert.equal(f.status(),'unchanged');assert.equal(f.effects.filter(x=>x==='tab').length,1);
 });

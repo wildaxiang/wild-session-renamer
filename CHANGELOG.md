@@ -1,12 +1,18 @@
-# 0.7.2 · 公开预览
+# 0.7.3 · 公开预览
 
 第一次只说「你好」也没关系。等聊到正题后，自动为会话生成更好找的标题。安装一次，不需要每轮手动确认。
 
 ## 选择下载包
 
-- `wild-session-renamer-0.7.2.zip`：完整源码和 Orca 插件，解压后按 README 操作。
-- `wild-session-renamer-skill-0.7.2.zip`：只用 Claude Code 或 Codex 的用户选这个。解压后进入含 `install.mjs` 的目录，运行 `node install.mjs install claude` 或 `node install.mjs install codex`。默认本地提取，不额外调用模型。Codex 需要在 `/hooks` 确认信任。
+- `wild-session-renamer-0.7.3.zip`：完整源码和 Orca 插件，解压后按 README 操作。
+- `wild-session-renamer-skill-0.7.3.zip`：只用 Claude Code 或 Codex 的用户选这个。解压后进入含 `install.mjs` 的目录，运行 `node install.mjs install claude` 或 `node install.mjs install codex`。默认本地提取，不额外调用模型。Codex 需要在 `/hooks` 确认信任。
 - `SHA256SUMS.txt`：两个压缩包的校验值。
+
+## 0.7.3 修复
+
+- 自动管理的会话在下一轮有效对话按新样式、格式、语言和长度重新评估。不会批量改历史，也不会接管手动标题。
+- 分类、日期和分隔符不再挤占正文长度。标题过长时先去冗余，仍不合适则保留原名，不额外请求模型。
+- 区分标题过长与安全校验失败。首轮外部标签来源尚不确定时保留原标题，等待后续核验。
 
 ## 0.7.2 修复
 

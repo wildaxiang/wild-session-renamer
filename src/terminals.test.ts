@@ -34,6 +34,8 @@ async function fixture(kind: 'chat' | 'terminal', owner = 'plugin', automatic = 
     const ctrl = createController(api, cli, undefined, { owner: () => owner as 'plugin', publish() {} })
     api.events.on('agent.status.changed', ctrl.onDone)
     api.panels.handle('title.status', ctrl.status)
+    api.panels.handle('title.preference', input => ctrl.preference(input))
+    api.panels.handle('title.reset', ctrl.reset)
   } }, { host })
   const turn = async () => {
     for (const state of ['working','done','done'] as const) await worker.emit('agent.status.changed', {
@@ -45,6 +47,29 @@ async function fixture(kind: 'chat' | 'terminal', owner = 'plugin', automatic = 
 }
 
 for (const kind of ['chat','terminal'] as const) {
+  test(`${kind} 面板设置保存后在同一受管任务依次切换分类、倒序、关停、重开与恢复默认`, async () => {
+    const f = await fixture(kind)
+    await f.turn()
+    const run = async (title: string) => {
+      f.entries.push(...messages('请检查登录页布局')); await f.turn()
+      assert.equal(f.row.title, title)
+    }
+    await run('登录页布局（检查）')
+    await f.worker.request('title.preference', {key:'template', value:'category'})
+    await run('[开发] 检查登录页布局')
+    await f.worker.request('title.preference', {key:'template', value:'format'})
+    await f.worker.request('title.preference', {key:'format', value:'dash'})
+    await run('检查 — 登录页布局')
+    await f.worker.request('title.preference', {key:'automatic', value:false})
+    await f.worker.request('title.preference', {key:'template', value:'topic'})
+    await run('检查 — 登录页布局')
+    await f.worker.request('title.preference', {key:'automatic', value:true})
+    await run('登录页布局')
+    await f.worker.request('title.reset')
+    await run('登录页布局 · 检查')
+    assert.equal(f.calls.filter(c => c === `${kind} rename`).length,5)
+    assert.deepEqual(f.worker.refusals,[]);await f.worker.deactivate()
+  })
   test(`非 Git 文件夹 ${kind}：你好→任务、重复事件和手改保护`, async () => {
     const f = await fixture(kind)
     await f.turn(); assert.equal(f.row.title, '你好')

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { basename, dirname, join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
-import { decide, digest, skipPrompt, uuid } from './naming.mjs';
+import { decide, digest, skipPrompt, styleKey, uuid } from './naming.mjs';
 import { codexSession, withCodex } from './codex.mjs';
 import { bridgeOptions, bridgeState, orcaCli, pluginActive, terminalOf, terminalScope, renameTab } from './orca.mjs';
 
@@ -199,7 +199,9 @@ export async function handle(input, options, adapter, model, runtime = {}) {
       // 未被接管的终端须能从同一原生会话核实原标题。不要覆盖外部固定标签。
       const prompts = before.messages.filter(m => m.role === 'user' && !/^\s*[<!/]/u.test(m.text));
       const initial = ['', before.summary, prompts[0]?.text, prompts.at(-1)?.text];
-      if (state.tabTitle ? tab.title !== state.tabTitle : !initial.includes(tab.title)) return update({ locked: true, status: 'manual' });
+      if (state.tabTitle && tab.title !== state.tabTitle) return update({ locked: true, status: 'manual' });
+      // 初始标签可能仍在同步。未知来源不写，也不能据此永久锁为手动改名。
+      if (!state.tabTitle && !initial.includes(tab.title)) return update({ status: 'unverified-tab' });
       const history = await cli(['agent','read',`orca_session_id:${tab.id}`,'--limit','100']);
       const user = history.entries?.findLast(m => m.kind === 'message' && m.role === 'user');
       if (history.orcaSessionId !== tab.id || history.agent !== host || history.kind !== 'terminal' || history.state !== 'done' ||
@@ -208,11 +210,13 @@ export async function handle(input, options, adapter, model, runtime = {}) {
     if (!allowed()) return update({ status: 'stale' });
     update({ status: 'evaluating' });
     let fallback = false, reason = 'keep';
-    const title = await decide({ ...before, agent: host, project: basename(realpathSync(input.cwd)) }, prefs, undefined, model, (_message, code) => {
+    const appliedStyle = state.owned ? state.appliedStyle ?? '' : undefined;
+    const title = await decide({ ...before, appliedStyle, agent: host, project: basename(realpathSync(input.cwd)) }, prefs, undefined, model, (_message, code) => {
       if (code === 'fallback') fallback = true;
       reason = code || 'incomplete-config';
     });
-    if (!title) return update({ status: reason, fallback });
+    if (!title) return update({ status: reason, fallback,
+      ...(reason === 'unchanged' && state.owned && !fallback && allowed() ? { appliedStyle: styleKey(prefs) } : {}) });
     if (!allowed()) return update({ status: 'stale' });
     const fresh = await session.read();
     if (fresh && fresh.title !== state.owned) return update({ locked: true, status: 'manual' });
@@ -238,7 +242,7 @@ export async function handle(input, options, adapter, model, runtime = {}) {
         if (live?.binding !== tab.binding || !allowed() || live.title !== title && !await renameTab(cli, tab, title, allowed)) throw new Error();
       } catch { return update({ owned: title, locked: true, status: 'tab-unconfirmed' }); }
     }
-    update({ owned: title, status: 'renamed', fallback, ...(tab ? { tabBinding: tab.binding, tabTitle: title } : {}) });
+    update({ owned: title, appliedStyle: fallback ? '' : styleKey(prefs), status: 'renamed', fallback, ...(tab ? { tabBinding: tab.binding, tabTitle: title } : {}) });
   }
   try {
     if (!current() || load(path).last === state.turn) return;

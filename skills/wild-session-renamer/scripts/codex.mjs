@@ -42,7 +42,7 @@ export async function withCodex(run, { cwd = tmpdir(), signal = undefined } = {}
     } finally { clearTimeout(timer); pending = null; }
   };
   try {
-    await rpc('initialize', { clientInfo: { name: 'wild_session_renamer', version: '0.7.2' }, capabilities: { experimentalApi: true } });
+    await rpc('initialize', { clientInfo: { name: 'wild_session_renamer', version: '0.7.3' }, capabilities: { experimentalApi: true } });
     send({ method: 'initialized' });
     return await run(rpc);
   } finally { lines.close(); child.stdin.end(); child.kill(); }

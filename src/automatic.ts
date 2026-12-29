@@ -1,5 +1,5 @@
 import type { OrcaWorkerApi } from 'orca/worker'
-import { decide, digest } from '../skills/wild-session-renamer/scripts/naming.mjs'
+import { decide, digest, styleKey } from '../skills/wild-session-renamer/scripts/naming.mjs'
 
 import { defaults } from '../skills/wild-session-renamer/scripts/styles.mjs'
 
@@ -8,7 +8,7 @@ export const automaticKeys: AutoKey[] = ['automatic', ...Object.keys(defaults) a
 export type Options = { automatic: boolean } & Partial<typeof defaults>
 type Message = { role: string; text: string }
 type Evidence = { agent?: string; project?: string; title: string; revision: string; binding: string; limited: boolean; messages: Message[] }
-type State = { binding: string; owned: string; last: string; locked: boolean }
+type State = { binding: string; owned: string; last: string; locked: boolean; appliedStyle?: string }
 type Start = { at: number; session?: string }
 type Dependencies = {
   settings: () => Promise<Options>
@@ -76,11 +76,18 @@ export function createAutomatic(deps: Dependencies) {
     if (state.last === last) return
     await deps.storage.set(key, { ...state, last })
     if (signal.aborted) return
-    const title = await decide(before, options, signal, deps.model, undefined, false, (issue: string) => {
-      if (!signal.aborted) deps.report(issue)
-    })
+    const appliedStyle = state.appliedStyle ?? (saved && before.title ? '' : undefined)
+    let fallback = false, unchanged = false
+    const title = await decide({ ...before, appliedStyle }, options, signal, deps.model,
+      (_message: string, code?: string) => {
+        if (code === 'fallback') fallback = true
+        if (code === 'unchanged') unchanged = true
+      }, false, (issue: string) => { if (!signal.aborted) deps.report(issue) })
     if (signal.aborted) return
-    if (!title) { deps.record?.('kept'); return }
+    if (!title) {
+      if (unchanged && !fallback) await deps.storage.set(key, { ...state, last, appliedStyle: styleKey(options) })
+      deps.record?.('kept'); return
+    }
     const fresh = await deps.inspect(id, signal)
     if (signal.aborted) return
     if (fresh.title !== before.title || fresh.binding !== before.binding) {
@@ -90,7 +97,7 @@ export function createAutomatic(deps: Dependencies) {
     if (digest(fresh) !== digest(before) || digest(await deps.settings()) !== digest(options) || signal.aborted) return
     const ok = await deps.write(id, title, before.binding, signal, before.title).catch(() => false)
     if (signal.aborted) return
-    await deps.storage.set(key, { ...state, last, owned: digest(title), locked: !ok })
+    await deps.storage.set(key, { ...state, last, owned: digest(title), appliedStyle: fallback ? '' : styleKey(options), locked: !ok })
     if (!ok) deps.report('writeFailed')
     else deps.record?.('updated')
   }

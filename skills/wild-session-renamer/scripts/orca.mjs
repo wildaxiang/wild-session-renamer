@@ -7,7 +7,7 @@ import { executable } from './cli.mjs';
 import { preferences } from './styles.mjs';
 import { digest, uuid } from './naming.mjs';
 
-export const version = '0.7.2';
+export const version = '0.7.3';
 // 仅同协议版本互通，补丁更新不要求重新安装 Hook。
 const protocol = 1;
 export const selector = id => typeof id !== 'string' ? null : id.startsWith('folder:') && uuid.test(id.slice(7)) ? id :

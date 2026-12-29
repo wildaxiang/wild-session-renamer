@@ -3,7 +3,7 @@
 <p align="center"><strong>给 AI 对话起个好找的名字</strong></p>
 <p align="center">
   <a href="https://github.com/wildaxiang/wild-session-renamer"><img src="docs/badges/star.svg" alt="Star on GitHub"></a>
-  <a href="https://github.com/wildaxiang/wild-session-renamer/releases"><img src="docs/badges/preview.svg" alt="0.7.2 预览版"></a>
+  <a href="https://github.com/wildaxiang/wild-session-renamer/releases"><img src="docs/badges/preview.svg" alt="0.7.3 预览版"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT 许可证"></a>
 </p>
 <p align="center">Claude Code · Codex CLI · Orca 原生聊天与终端标签</p>
@@ -23,7 +23,7 @@
 
 ## 快速开始
 
-[下载预览版本](https://github.com/wildaxiang/wild-session-renamer/releases) 或使用 0.7.2 源码。只选你在用的入口。当前面向 macOS 本机，普通文件夹也可以用，不需要 Git。
+[下载预览版本](https://github.com/wildaxiang/wild-session-renamer/releases) 或使用 0.7.3 源码。只选你在用的入口。当前面向 macOS 本机，普通文件夹也可以用，不需要 Git。
 
 ### 在 Orca 里使用
 
@@ -78,7 +78,7 @@ AI 模式会把标题、最初可见目标、最近最多五轮问答片段和�
 | 日期记录 | 12-25 升级 Orca 自动命名插件 |
 | 自定义格式 | Orca 插件（新版安装与旧版移除） |
 
-选「自定义格式」可直接选括号、中点、倒序、主题、分类、日期或成果组合。程序负责拼接格式，不用编辑变量。示例不消耗额度。界面语言和标题语言独立；长度、模型来源和界面语言在「更多设置」中。固定模型来源会把两种工具的聊天片段发给同一服务。服务不可用时不调用另一家模型。
+选「自定义格式」可直接选括号、中点、倒序、主题、分类、日期或成果组合。程序负责拼接格式，不用编辑变量。示例不消耗额度。调整样式、标题语言或长度后，已自动管理的会话从下一轮有效问答开始按新偏好评估，不会批量改旧标题。长度针对正文，日期前缀、分类标签和模板分隔符另计。界面语言和标题语言独立；长度、模型来源和界面语言在「更多设置」中。固定模型来源会把两种工具的聊天片段发给同一服务。服务不可用时不调用另一家模型。
 
 ## 没有改名怎么办？
 

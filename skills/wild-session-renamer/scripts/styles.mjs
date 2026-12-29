@@ -106,6 +106,6 @@ export function preview(p, locale = 'zh') {
   const object = long ? full : name;
   const natural = short ? p.template === 'date' ? 'Orca' : brief : long ? detail : phrase;
   const fields = { object, summary: short || p.method === 'local' ? action : summary, topic: short ? name : long ? full : subject,
-    action, category, natural, task: natural, result: natural };
+    action, category, natural, task: natural, result: short ? action : summary };
   return formatTitle(p, fields, 'Demo') || natural;
 }
