@@ -1,10 +1,16 @@
-# 0.7.4 · 公开预览
+# 0.7.5 · 公开预览
 
 第一次只说「你好」也没关系。等聊到正题后，自动为会话生成更好找的标题。安装一次，不需要每轮手动确认。
 
 ## 从 GitHub 安装
 
 把[仓库地址](https://github.com/wildaxiang/wild-session-renamer)和[快速开始](README.md#快速开始)中的指令发给 AI，或直接克隆仓库。独立 Skill 使用 `skills/wild-session-renamer` 目录中的 `install.mjs`，Orca 插件从仓库根目录安装。Codex 首次使用需本人在 `/hooks` 核对并信任三条命令。
+
+## 0.7.5 共享命名偏好
+
+- Claude Code 和 Codex 可分别用 `share` 跟随 Orca 面板，`unshare` 恢复原独立配置。无参数升级保留原有选择。
+- 独立终端下一轮有效问答读取共享样式；面板修改不重写 Hook。评估期间偏好改变会丢弃过期结果。
+- 模型授权独立核对，未授权的来源仅使用本地提取。`status` 展示偏好来源、实际命名方式和降级原因。
 
 ## 0.7.4 安装即启用
 

@@ -57,7 +57,7 @@ export function localSuggestion(messages: { role: string; text: string }[], curr
 }
 
 export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = generate,
-  integration = { owner: hookOwner, publish: (_active: boolean, _options: typeof defaults) => {} }) {
+  integration = { owner: hookOwner, publish: (_active: boolean, _options: typeof defaults, _saving?: boolean) => {} }) {
   let serial = 0
   let active: AbortController | null = null
   let queued: string | null = null
@@ -293,7 +293,7 @@ export function createController(api: OrcaWorkerApi, cli: Cli = runCli, model = 
       const current = await config()
       if (key === 'start' && (!current.firstRun || (value !== 'smart' && value !== 'local'))) throw new Error('初始化状态已改变')
       // 撤销授权时先使旧桥接失效，避免迟到的终端任务写回。
-      if (current.automatic && key !== 'uiLanguage') integration.publish(false, defaults)
+      if (current.automatic && key !== 'uiLanguage') integration.publish(false, defaults, true)
       if (key === 'automatic') {
         single.enabled = false
         if (!value) await api.storage.set('title-style', { ...preferences(current), uiLanguage: current.uiLanguage })

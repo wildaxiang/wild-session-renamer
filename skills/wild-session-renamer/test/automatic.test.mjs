@@ -88,7 +88,7 @@ test('Claude SDK 的 customTitle 与 ai-title 相同时可接管；同名手改�
   writeFileSync(input.transcript_path, '{'); assert.equal(source(), 'unknown');
 });
 
-function fixture(t, host, flags = '') {
+function fixture(t, host, flags = '', runtime = { env: {} }) {
   const cwd = mkdtempSync(join(tmpdir(), 'wild-auto-'));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));
   const path = join(cwd, host === 'claude' ? 'settings.json' : 'hooks.json');
@@ -102,15 +102,15 @@ function fixture(t, host, flags = '') {
   const snapshot = { title: '', revision: 'one', messages: [] };
   const writes = [];
   const adapter = { read: async () => structuredClone(snapshot), write: async title => { writes.push(title); snapshot.title = title; } };
-  const start = (source = 'startup', session_title) => handle({ ...common, hook_event_name: 'SessionStart', source, session_title }, opts, adapter);
+  const start = (source = 'startup', session_title) => handle({ ...common, hook_event_name: 'SessionStart', source, session_title }, opts, adapter, undefined, runtime);
   async function submit(prompt, reply = '处理完成') {
     const turn = randomUUID();
     const payload = { ...common, [host === 'claude' ? 'prompt_id' : 'turn_id']: turn };
-    await handle({ ...payload, hook_event_name: 'UserPromptSubmit', prompt }, opts, adapter);
+    await handle({ ...payload, hook_event_name: 'UserPromptSubmit', prompt }, opts, adapter, undefined, runtime);
     snapshot.messages.push(...pair(prompt));
     snapshot.messages.at(-1).text = reply;
     snapshot.revision = turn;
-    return model => handle({ ...payload, hook_event_name: 'Stop', last_assistant_message: reply }, opts, adapter, model);
+    return model => handle({ ...payload, hook_event_name: 'Stop', last_assistant_message: reply }, opts, adapter, model, runtime);
   }
   function uninstall() {
     assert.equal(updateConfig(path, 'uninstall', opts), true);
@@ -121,6 +121,49 @@ function fixture(t, host, flags = '') {
 }
 
 for (const host of ['claude', 'codex']) {
+  test(`${host} 共享样式下一轮生效，未授权 AI 只做本地提取，不读取 Orca 会话`, async t => {
+    let state = { method:'smart', template:'format', format:'bracket' };
+    const runtime = { env:{}, bridgeState:()=>state, cli:()=>assert.fail('不能操作 Orca') };
+    const f = fixture(t, host, 'shared:', runtime);
+    await f.start();
+    const before = readFileSync(f.path,'utf8');
+    for (const next of [state, { template:'topic' }, 'paused']) {
+      state = next;
+      await (await f.submit('请帮我检查登录页布局'))(() => assert.fail('不能外发'));
+    }
+    assert.deepEqual(f.writes, ['登录页布局（检查）','登录页布局','登录页布局 · 检查']);
+    assert.equal(readFileSync(f.path,'utf8'),before);
+  });
+  test(`${host} 面板保存时不回退到独立 AI，保存后继续跟随`, async t => {
+    let state='saving';
+    const f=fixture(t,host,'shared:smart',{env:{},bridgeState:()=>state});
+    await f.start();
+    const calls=[];
+    await (await f.submit('检查登录页布局'))(()=>calls.push('意外调用'));
+    assert.equal(f.status(),'paused');
+    state={method:'local',template:'topic'};
+    await (await f.submit('检查登录页布局'))(()=>calls.push('意外调用'));
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(f.writes,['登录页布局']);
+  });
+  test(`${host} 跟随授权的模型、语言和长度；偏好改变时丢弃迟到结果`, async t => {
+    let state = { method:'smart', language:'zh', length:'long', provider:host };
+    const f = fixture(t,host,'shared:smart',{env:{},bridgeState:()=>state});
+    await f.start();
+    const calls=[];
+    await (await f.submit('检查登录页布局'))((_,p)=>{
+      calls.push([p.provider,p.language,p.length]);
+      state = { ...state, length:'short' };
+      return JSON.stringify({object:'登录页布局',summary:'登录表单与交互细节检查'});
+    });
+    assert.deepEqual(calls,[[host,'zh','long']]);
+    assert.deepEqual(f.writes,[]);
+    assert.equal(f.status(),'stale');
+    state = {method:'smart',provider:host==='claude'?'codex':'claude',template:'topic'};
+    await (await f.submit('修复微信登录回调'))(()=>calls.push('越权'));
+    assert.equal(calls.length,1);
+    assert.deepEqual(f.writes,['微信登录回调']);
+  });
   test(`${host} 区分隐私过滤、模型保留与无效返回，并允许后续有效问答命名`, async t => {
     const f = fixture(t, host, 'smart');
     await f.start();

@@ -16,7 +16,11 @@ const automatic = realpathSync(new URL('./automatic.mjs', import.meta.url));
 
 export function automaticOptions(host, config, flags = '', entry = automatic) {
   if (!['claude', 'codex'].includes(host) || !isAbsolute(config)) throw new Error('请指定正确的宿主和配置路径');
+  // 只在原参数前加来源标记，取消共享时可逐字恢复旧命令。
+  const shared = typeof flags === 'string' && flags.startsWith('shared:');
+  if (shared) flags = flags.slice('shared:'.length);
   const orcaOnly = flags === 'orca';
+  if (shared && orcaOnly) throw new Error('仅 Orca 模式不支持独立偏好共享');
   if (orcaOnly) flags = '';
   const encoded = typeof flags === 'string' && flags.startsWith('v3:');
   let values = flags;
@@ -39,8 +43,8 @@ export function automaticOptions(host, config, flags = '', entry = automatic) {
   // 固定字符集避免模板、引号及用户偏好被 Shell 解释，编码不是加密。
   // 旧版已安装命令没有 styleText。保持原参数，避免升级脚本后配置核验失配。
   const arg = encoded && /^v3:[\w-]+$/u.test(flags) ? flags : `v3:${Buffer.from(JSON.stringify(prefs)).toString('base64url')}`;
-  return { host, config, marker, orcaOnly, ...prefs,
-    command: `node ${quote(entry)} ${host} ${quote(config)} ${quote(orcaOnly ? 'orca' : arg)} ${marker}` };
+  return { host, config, marker, orcaOnly, shared, ...prefs,
+    command: `node ${quote(entry)} ${host} ${quote(config)} ${quote(orcaOnly ? 'orca' : shared ? `shared:${arg}` : arg)} ${marker}` };
 }
 
 // 状态检查和升级使用同一标准：每个事件恰有一条命令，且参数和安装路径均匹配。
@@ -49,7 +53,7 @@ export function installedOptions(settings, { host, config, marker }, entry = aut
     (settings.hooks?.[event] ?? []).flatMap(group => group.hooks ?? [])
       .map(h => h.command).filter(c => typeof c === 'string' && c.endsWith(` ${marker}`)));
   const count = commands.filter(group => group.length).length;
-  const flags = commands[0][0]?.match(/ '(orca|v3:[\w-]+)' # wild-session-renamer:/)?.[1];
+  const flags = commands[0][0]?.match(/ '(orca|(?:shared:)?v3:[\w-]+)' # wild-session-renamer:/)?.[1];
   const saved = flags && automaticOptions(host, config, flags, entry);
   if (!saved || !commands.every(group => group.length === 1 && group[0] === saved.command)) return { count };
   return { count, saved, flags };

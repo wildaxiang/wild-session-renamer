@@ -7,7 +7,7 @@ import { executable } from './cli.mjs';
 import { preferences } from './styles.mjs';
 import { digest, uuid } from './naming.mjs';
 
-export const version = '0.7.4';
+export const version = '0.7.5';
 // 仅同协议版本互通，补丁更新不要求重新安装 Hook。
 const protocol = 1;
 export const selector = id => typeof id !== 'string' ? null : id.startsWith('folder:') && uuid.test(id.slice(7)) ? id :
@@ -86,14 +86,14 @@ export async function renameTab(cli, before, title, allowed = () => true) {
 // 独立 Hook 只读取面板发布的偏好，不允许面板传入脚本、可执行路径或会话 ID。
 export const bridgeDir = () => join(homedir(), '.config', 'wild-session-renamer');
 const bridgeFile = () => join(bridgeDir(), 'orca.json');
-export function publishOptions(active, options) {
+export function publishOptions(active, options, saving = false) {
   const dir = bridgeDir();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!lstatSync(dir).isDirectory()) throw new Error('配置目录无效');
   const file = bridgeFile();
   const tmp = `${file}.${randomUUID()}.tmp`;
   // 0.7.0 Hook 仍检查 extended；仅保留为兼容字段，不再有第二个开关。
-  const data = { version, protocol, active: !!active, extended: !!active, prefs: active ? preferences(options) : null };
+  const data = { version, protocol, saving, active: !!active, extended: !!active, prefs: active ? preferences(options) : null };
   writeFileSync(tmp, JSON.stringify(data), { flag: 'wx', mode: 0o600 });
   try { renameSync(tmp, file); } catch (error) { unlinkSync(tmp); throw error; }
 }
@@ -104,7 +104,10 @@ export function bridgeState() {
     if (!stat.isFile() || stat.size > 16384 || stat.mode & 0o077 || stat.uid !== process.getuid()) return 'invalid';
     const value = JSON.parse(readFileSync(file, 'utf8'));
     if (value.protocol !== protocol || !/^0\.7\.\d+$/u.test(value.version)) return 'incompatible';
+    if (value.saving === true) return 'saving';
+    if (typeof value.active !== 'boolean') return 'invalid';
     if (value.active !== true || value.version === '0.7.0' && value.extended !== true) return 'paused';
+    if (!value.prefs || typeof value.prefs !== 'object' || Array.isArray(value.prefs)) return 'invalid';
     return preferences(value.prefs);
   } catch { return 'invalid'; }
 }
@@ -112,6 +115,23 @@ export function bridgeOptions() {
   const state = bridgeState();
   return typeof state === 'object' ? state : null;
 }
+// 独立终端只消费样式和已授权的命名方式，不接管面板开关或扩大模型授权。
+export function standalonePreferences(options, state) {
+  const local = preferences(options);
+  if (!options.shared) return { prefs: local, source: 'independent' };
+  if (typeof state === 'string') {
+    if (state === 'saving') return { prefs: null, source: state };
+    if (state === 'missing' || state === 'paused') return { prefs: local, source: state };
+    return { prefs: { ...local, method: 'local' }, source: 'invalid' };
+  }
+  const prefs = preferences(state);
+  const provider = p => p.provider === 'follow' ? options.host : p.provider;
+  if (prefs.method === 'smart' && (local.method !== 'smart' || provider(prefs) !== provider(local))) {
+    return { prefs: { ...prefs, method: 'local' }, source: 'restricted' };
+  }
+  return { prefs, source: 'shared' };
+}
+
 export function pluginActive(data) {
   const matches = data.plugins?.filter(p => ['local.wild-session-renamer','wildaxiang.wild-session-renamer'].includes(p.pluginKey) &&
     /^0\.7\.\d+$/u.test(p.version) && !p.needsReconsent && ['running','idle'].includes(p.status));

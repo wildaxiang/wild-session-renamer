@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { decide, digest, skipPrompt, styleKey, uuid } from './naming.mjs';
 import { codexSession, withCodex } from './codex.mjs';
-import { bridgeOptions, bridgeState, orcaCli, pluginActive, terminalOf, terminalScope, renameTab } from './orca.mjs';
+import { bridgeOptions, bridgeState, standalonePreferences, orcaCli, pluginActive, terminalOf, terminalScope, renameTab } from './orca.mjs';
 
 // SDK 0.3.358 把 ai-title 也作为 customTitle 返回。只读核实同一会话的标题事件；
 // 无法证明来源时不写。即使手动标题与自动标题同名，仍以手动记录为准。
@@ -168,9 +168,14 @@ export async function handle(input, options, adapter, model, runtime = {}) {
   const lock = `${path}.${state.nonce}.lock`;
   try { writeFileSync(lock, '', { flag: 'wx', mode: 0o600 }); } catch { return; }
   async function processTurn(session) {
-    const prefs = ref ? panel() : options;
-    const allowed = () => current() && (!ref || digest(panel()) === digest(prefs));
-    if (ref && (!prefs || !pluginActive(await cli(['plugin','list'])))) return update({ status: 'paused' });
+    const resolvePrefs = () => {
+      if (ref) return panel();
+      if (!options.shared) return options;
+      return standalonePreferences(options, (runtime.bridgeState || bridgeState)()).prefs;
+    };
+    const prefs = resolvePrefs();
+    const allowed = () => current() && ((!ref && !options.shared) || digest(resolvePrefs()) === digest(prefs));
+    if (!prefs || ref && !pluginActive(await cli(['plugin','list']))) return update({ status: 'paused' });
     let before;
     // 宿主的历史可能稍晚于 Stop 持久化。
     for (const delay of [0, 150, 400, 900, 1500]) {

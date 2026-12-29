@@ -13,6 +13,8 @@ import { automaticOptions, installedOptions, isLegacyUpgrade, updateHooks } from
 const source = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 if (args.length === 1 && ['claude','codex'].includes(args[0])) args.unshift('install');
+const toggle = ['share','unshare'].includes(args[0]) ? args[0] : null;
+if (toggle && args.length === 2) args[0] = 'install';
 const [action, host, flags = '', extra] = args;
 const configDir = host === 'claude' ? process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude') : process.env.CODEX_HOME || join(homedir(), '.codex');
 const config = join(configDir, host === 'claude' ? 'settings.json' : 'hooks.json');
@@ -53,7 +55,7 @@ function recognized() {
 async function main() {
   const migrate = action === 'install' && host === 'claude' && flags === 'orca' && extra === '--route-legacy';
   if (!['install','status','uninstall'].includes(action) || !['claude','codex'].includes(host) || args.length > (migrate ? 4 : 3) ||
-      (action !== 'install' && args.length !== 2)) throw new Error('用法：node install.mjs install|status|uninstall claude|codex [smart 或 orca]');
+      (action !== 'install' && args.length !== 2)) throw new Error('用法：node install.mjs install|status|share|unshare|uninstall claude|codex [smart 或 orca]');
   if (process.platform === 'win32' || Number(process.versions.node.split('.')[0]) < 22) throw new Error('请使用 macOS 和 Node.js 22 或更高版本。');
   if (!isAbsolute(configDir)) throw new Error('请使用绝对配置目录。');
   const exists = !!stat(target);
@@ -80,8 +82,13 @@ async function main() {
     const { count, saved, flags: savedFlags } = installedOptions(settings, options, entry);
     if (count) {
       if (!saved) throw new Error('已有命名 Hook 不完整、重复或路径不一致，请先核对，未修改。');
-      args.push(savedFlags);
-      options = saved;
+      if (toggle && saved.orcaOnly) throw new Error('当前仅限 Orca，未扩大运行范围。请先确认是否启用独立命名。');
+      const base = savedFlags.replace(/^shared:/u, '');
+      const next = toggle === 'share' ? `shared:${base}` : toggle === 'unshare' ? base : savedFlags;
+      args.push(next);
+      options = automaticOptions(host, config, next, entry);
+    } else if (toggle) {
+      throw new Error('请先安装并开启独立自动命名，未改变停用状态。');
     } else if (exists) {
       disabled = true;
       console.log(`保留停用状态。若要重新开启本地命名，请运行 node install.mjs install ${host} '{}'。`);

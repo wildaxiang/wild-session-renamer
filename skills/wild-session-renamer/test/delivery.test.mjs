@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { automaticOptions, updateHooks } from '../scripts/claude-hook-config.mjs';
-import { pluginActive } from '../scripts/orca.mjs';
+import { pluginActive, standalonePreferences } from '../scripts/orca.mjs';
 import { decide } from '../scripts/naming.mjs';
 
 function box(t) {
@@ -61,6 +61,57 @@ test('升级时不覆盖缺失或重复的事件', t => {
     assert.notEqual(setup('codex').status,0);
     assert.equal(readFileSync(config,'utf8'),before);
   }
+});
+
+test('共享可逆、重复操作幂等，升级不重置；拒绝接管停用状态', t => {
+  const {home,config,setup}=box(t);
+  assert.notEqual(setup('share','codex').status,0);
+  assert.equal(existsSync(config),false);
+  assert.equal(setup('install','codex','smart,short,zh').status,0);
+  const original=readFileSync(config,'utf8');
+  const share=setup('share','codex');
+  assert.equal(share.status,0,share.stderr);
+  assert.match(share.stdout,/未发现面板偏好.*AI 智能命名.*简短/);
+  const shared=readFileSync(config,'utf8');
+  assert.notEqual(shared,original);
+  const dir=join(home,'.config','wild-session-renamer');mkdirSync(dir,{recursive:true});
+  const file=join(dir,'orca.json');
+  writeFileSync(file,JSON.stringify({version:'0.7.4',protocol:1,active:true,prefs:{template:'format',format:'bracket'}}),{mode:0o600});
+  assert.match(setup('status','codex').stdout,/共享 Orca 偏好.*本地提取.*对象（核心事项）/);
+  assert.equal(setup('share','codex').status,0);
+  assert.equal(setup('codex').status,0);
+  assert.equal(readFileSync(config,'utf8'),shared);
+  writeFileSync(file,JSON.stringify({version:'0.7.5',protocol:1,active:false,saving:true}));
+  assert.match(setup('status','codex').stdout,/正在保存偏好/);
+  writeFileSync(file,'{');
+  assert.match(setup('status','codex').stdout,/偏好无效.*本地提取/);
+  assert.equal(setup('unshare','codex').status,0);
+  assert.equal(readFileSync(config,'utf8'),original);
+  assert.equal(setup('uninstall','codex').status,0);
+  assert.notEqual(setup('share','codex').status,0);
+  assert.match(setup('status','codex').stdout,/0\/3/);
+});
+
+test('仅 Orca 安装不能因共享扩大范围', t => {
+  const {config,setup}=box(t);
+  assert.equal(setup('codex').status,0);
+  const existing=JSON.parse(readFileSync(config));
+  const cmd=existing.hooks.Stop[0].hooks[0].command;
+  const before=JSON.stringify(existing).replaceAll(cmd.match(/v3:[\w-]+/)[0],'orca');
+  writeFileSync(config,before);
+  for(const action of ['share','unshare']) assert.match(setup(action,'codex').stderr,/仅限 Orca/);
+  assert.equal(readFileSync(config,'utf8'),before);
+});
+
+test('独立授权按实际模型来源匹配；损坏和不兼容的面板不能触发 AI', () => {
+  const opts=automaticOptions('claude','/tmp/settings.json','shared:{"method":"smart","provider":"codex","length":"short"}');
+  for (const state of ['missing','paused']) assert.equal(standalonePreferences(opts,state).prefs.length,'short');
+  for (const state of ['incompatible','invalid']) assert.equal(standalonePreferences(opts,state).prefs.method,'local');
+  for (const provider of ['follow','claude','codex']) {
+    const {prefs}=standalonePreferences(opts,{method:'smart',provider});
+    assert.equal(prefs.method,provider==='codex'?'smart':'local');
+  }
+  assert.equal(standalonePreferences({...opts,shared:false},{method:'local'}).prefs.method,'smart');
 });
 
 test('没有面板授权时不改旧配置；拒绝覆盖未知同名目录', t => {

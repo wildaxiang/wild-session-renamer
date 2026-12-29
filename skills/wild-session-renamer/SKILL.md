@@ -31,6 +31,12 @@ node "$skill/install.mjs" codex
 
 安装后自动执行下方 `status` 检查并报告配置结果，提示用户重新打开宿主。Codex 由用户在 `/hooks` 核对并信任 `SessionStart`、`UserPromptSubmit` 和 `Stop`，不要代为授信。命令变更后可能需要重新信任。安装成功不等于实际改名成功。
 
+## 共享命名偏好
+
+用户要求「独立终端跟随 Orca」「共享命名偏好」时，先用 `status` 确认已启用独立模式，再用新版安装器 `node "$skill/install.mjs" share claude` 或 `share codex`；取消用 `unshare`。只处理指定宿主，不改面板，不把仅 Orca 或停用状态擅自切为全局。切换后检查 `status`、重开工具，提醒 Codex 用户核对信任。后续面板调整下一轮生效，不改 Hook。
+
+共享读取面板最近保存的偏好。面板关闭或无记录时使用原独立配置（包括已授权的 AI）；记录损坏或不兼容时仅本地提取。独立端未授权 AI 或实际模型来源不同，只使用本地样式。不要因为共享就授予 AI 权限。调整共享模式的独立备用偏好时，在完整 JSON 参数前加 `shared:`，作为单个参数传入；普通显式安装参数会切回独立配置。无参数升级保留共享状态。
+
 ## 调整与核验
 
 - `node "$skill/install.mjs" status claude` 或 `status codex`。检查配置、Orca 联动与适用的 Codex 信任；如果只有配置证据，不声称宿主已执行。不要显示配置原文、凭据或聊天正文。

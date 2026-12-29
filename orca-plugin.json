@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "wild-session-renamer",
   "name": "Wild Session Renamer · 会话自动命名",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "icon": "assets/marketplace/icon.png",
   "cover": {
     "path": "assets/marketplace/cover.webp",
