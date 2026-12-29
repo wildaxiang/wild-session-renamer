@@ -1,75 +1,87 @@
 <h1 align="center">Wild Session Renamer</h1>
 
-<p align="center"><strong>给 AI 对话起个好找的名字</strong></p>
+<p align="center"><strong>自动给 AI 对话起名，下次按主题就能找回来</strong></p>
+
 <p align="center">
   <a href="https://github.com/wildaxiang/wild-session-renamer"><img src="docs/badges/star.svg" alt="Star on GitHub"></a>
-  <a href="https://github.com/wildaxiang/wild-session-renamer/releases"><img src="docs/badges/preview.svg" alt="0.7.3 预览版"></a>
+  <a href="https://github.com/wildaxiang/wild-session-renamer/releases/tag/v0.7.3"><img src="docs/badges/preview.svg" alt="0.7.3 预览版"></a>
   <a href="LICENSE"><img src="docs/badges/license.svg" alt="MIT 许可证"></a>
 </p>
-<p align="center">Claude Code · Codex CLI · Orca 原生聊天与终端标签</p>
-<p align="center"><a href="#快速开始">快速开始</a>　·　<a href="#命名偏好">命名偏好</a>　·　<a href="#没有改名怎么办">排查问题</a>　·　<a href="https://github.com/wildaxiang/wild-session-renamer/issues">反馈</a></p>
+<p align="center">Claude Code · Codex CLI · Orca 原生聊天与终端</p>
+<p align="center"><a href="#快速开始">快速开始</a>　·　<a href="#命名偏好">标题样式</a>　·　<a href="#没有改名怎么办">排查问题</a>　·　<a href="https://github.com/wildaxiang/wild-session-renamer/issues">反馈</a></p>
 
-第一句只是「你好」，后来却聊了半小时登录页。下次你想搜的是「登录页」，不是「你好」。
+第一句只说了「你好」，后来却聊了半小时登录页。下次打开历史记录，你想搜的是「登录页」，不是「你好」。
 
-启用一次，之后正常聊天。回答结束后按需更新标题，检测到你手动改名后就停止管理那条会话。**不需要每轮调用 Skill、选择聊天或点击采用。**
+**配置一次，之后正常聊天。** 每轮回答结束后按需更新标题。普通确认不反复改名，检测到你手动改名后就停止管理这条会话。不需要每轮调用 Skill，也不用逐次确认。
 
-| 同一条新会话 | 使用本地提取时的标题 |
+| 同一条新会话 | 本地提取的效果 |
 | --- | --- |
 | 你好 | 暂不改名 |
 | 请帮我检查登录页布局 | **登录页布局 · 检查** |
 | 继续 | 登录页布局 · 检查 |
 | 修复微信登录回调 | **微信登录回调 · 修复** |
-| 自己改成「登录改版复盘」 | 保留你的名字 |
+| 手动改成「登录改版复盘」 | 保留「登录改版复盘」 |
 
 ## 快速开始
 
-[下载预览版本](https://github.com/wildaxiang/wild-session-renamer/releases) 或使用 0.7.3 源码。只选你在用的入口。当前面向 macOS 本机，普通文件夹也可以用，不需要 Git。
+当前预览版面向 **macOS 本机**。普通文件夹也能用，不需要 Git 仓库。按你想在哪里找回对话，选择对应入口：
 
-### 在 Orca 里使用
-
-下载完整插件包，解压后进入含 `orca-plugin.json` 的目录，运行：
-
-```sh
-orca plugin install "$PWD" --json
-```
-
-看到 `approval_required` 说明**还没装好**。插件能以你的本机用户权限运行程序，请先核对[源码与权限](plugin/README.md#安装与卸载)，信任后执行 Orca 返回的本次审批命令。
-
-打开右侧「会话自动命名」面板，首次选择 **AI 智能命名** 或 **本地提取**，新建聊天即可。一个总开关管理所有符合条件的本机新会话，无需按文件夹或终端另行启用。**升级提示：** 若原先开启了 AI 命名，升级后它也会处理新范围的问答片段，可能外发并消耗额度。不希望如此请先切换为本地提取或关闭总开关。
-
-- **原生聊天**：直接由插件处理。
-- **内嵌终端**：插件可以更新新会话的单窗格标签。还要在 Claude 或 Codex 的历史里搜到相同标题？打开总开关后，按下节安装配套 Hook。两处共用一次命名结果，分别校验。既有命名工具会被避让。
+| 你在哪里聊天 | 想更新什么 | 从这里开始 |
+| --- | --- | --- |
+| Claude Code 或 Codex CLI | 工具自己的会话历史 | [安装独立 Skill](#在-claude-code-或-codex-里使用)，不需要 Orca |
+| Orca 原生聊天 | Orca 聊天名称 | [安装 Orca 插件](#在-orca-里使用) |
+| Orca 内嵌终端 | 单窗格终端标签 | [安装 Orca 插件](#在-orca-里使用) |
+| Orca 内嵌终端 | 标签和 Claude / Codex 历史使用同一个名字 | 先安装插件，再[接入终端历史同步](#同步-orca-终端和会话历史) |
 
 ### 在 Claude Code 或 Codex 里使用
 
-不用安装 Orca。下载独立 Skill 包，解压后进入含 `install.mjs` 的目录。使用源码时，先进入 [`skills/wild-session-renamer`](skills/wild-session-renamer/)。需要 Node.js 22+，Claude 还需要 npm。安装器会准备独立副本和所需依赖，并在改动已有配置前保存私有备份。
-
-**可以把这段话发给当前 AI 助手：**
+**让 AI 帮你安装**，把下面这段话发给正在使用的 Claude Code 或 Codex：
 
 ```text
-请按当前目录中 Wild Session Renamer 的 SKILL.md，为当前工具安装并启用自动命名。
-使用结构化标题，先用本地提取，不另调模型。已有其他命名工具时先停下来，不改历史。
-完成后检查接入状态，并告诉我是否还有需要我确认的宿主权限。
+请从 https://github.com/wildaxiang/wild-session-renamer/releases/tag/v0.7.3
+下载独立 Skill 包 wild-session-renamer-skill-0.7.3.zip，核对 SHA256SUMS.txt 后解压。
+按包内 SKILL.md 为当前工具启用自动命名，使用本地提取和结构化标题。
+修改用户配置前说明范围并备份。已有其他命名工具时先停下，不改我的历史。
+安装后检查状态，告诉我还有哪些操作需要我亲自确认。
 ```
 
-**也可以自己运行一条命令**，按需选一行：
+**也可以自己安装。** 准备 Node.js 22 或更高版本，Claude Code 还需要 npm。下载 [独立 Skill 包](https://github.com/wildaxiang/wild-session-renamer/releases/download/v0.7.3/wild-session-renamer-skill-0.7.3.zip)，解压后进入含 `install.mjs` 的目录。使用源码时进入 [Skill 目录](skills/wild-session-renamer/)。按工具选一行：
 
 ```sh
 node install.mjs install claude
 node install.mjs install codex
 ```
 
-重新打开工具。Codex 还需在交互界面输入 `/hooks`，核对并信任本工具的 `SessionStart`、`UserPromptSubmit` 和 `Stop`。这是宿主对本地命令的授权，不是逐次确认标题。命令变化后可能需重新信任。
+安装器会准备独立副本和依赖，修改已有配置前先备份。默认使用本地提取，不额外调用模型。仅复制 Skill 不会启用自动命名。
 
-只想同步 Orca 里的终端历史，不改变独立终端？用 `node install.mjs install claude orca` 或 `node install.mjs install codex orca` **代替**上面的命令。不要重复安装。详见[终端历史同步](plugin/README.md#终端历史同步)。
+**重新打开工具。** 使用 Codex 时，还要在交互界面输入 `/hooks`，核对并信任本工具的 `SessionStart`、`UserPromptSubmit` 和 `Stop`。命令变更后可能需要重新信任，不是每次改名都要确认。
+
+### 在 Orca 里使用
+
+使用 Orca 1.4.321 或更高版本。下载 [Orca 完整插件包](https://github.com/wildaxiang/wild-session-renamer/releases/download/v0.7.3/wild-session-renamer-0.7.3.zip)，解压后进入含 `orca-plugin.json` 的根目录，不是 `plugin/` 子目录。运行：
+
+```sh
+orca plugin install "$PWD" --json
+```
+
+如果看到 `approval_required`，说明还没装好。插件能以你的本机用户权限启动程序，请先核对[源码与权限](plugin/README.md#安装与卸载)，信任后执行 Orca 返回的本次审批命令。
+
+打开右侧「会话自动命名」面板，首次选择 **本地提取** 或 **AI 智能命名**。一个总开关管理符合条件的新聊天和单窗格终端。只用原生聊天，或只需要终端标签，到这里就可以了。
+
+### 同步 Orca 终端和会话历史
+
+**终端标签不是会话历史。** 如果还想在 Claude Code 的 `/resume` 或 Codex 历史里搜到相同的标题，先打开插件总开关，再进入独立 Skill 包的 `install.mjs` 所在目录。只想在 Orca 内启用时，按工具选一行：
+
+```sh
+node install.mjs install claude orca
+node install.mjs install codex orca
+```
+
+这两条命令不会接管独立终端。已经安装独立自动命名的用户无需重复安装，Orca 内会跟随面板设置。Codex 仍须在 `/hooks` 信任命令。重开工具后新建会话，标签和历史共用一次命名结果。详见[终端历史同步](plugin/README.md#终端历史同步)。
 
 ## 命名偏好
 
-**本地提取**从明确任务中提取关键词，不额外调用模型。**AI 智能命名**结合问题和回答，例如把「检查登录页」概括为「登录页 · 小屏按钮遮挡排查」。它沿用本机对应 CLI 的模型配置，不需要为插件再登录一套账号，也不保证与主对话的具体模型参数完全相同。
-
-AI 模式会把标题、最初可见目标、最近最多五轮问答片段和命名要求交给所选模型，可能外发并消耗额度。回复仅因本机路径触发筛查时，整条回复不会发给命名模型，只使用安全的提问及其他合格轮次。敏感筛查不能识别所有隐私。保密对话请勿使用 AI 模式。接受后，可在 Orca 面板选择 AI，或给独立安装命令追加 `smart`，例如 `node install.mjs install claude smart`。
-
-| 标题样式 | 示例 |
+| 标题样式 | 同一个任务的不同写法 |
 | --- | --- |
 | 结构化 | **Orca 插件 · 新版安装与旧版移除** |
 | 自然简洁 | 升级 Orca 自动命名插件 |
@@ -78,18 +90,27 @@ AI 模式会把标题、最初可见目标、最近最多五轮问答片段和�
 | 日期记录 | 12-25 升级 Orca 自动命名插件 |
 | 自定义格式 | Orca 插件（新版安装与旧版移除） |
 
-选「自定义格式」可直接选括号、中点、倒序、主题、分类、日期或成果组合。程序负责拼接格式，不用编辑变量。示例不消耗额度。调整样式、标题语言或长度后，已自动管理的会话从下一轮有效问答开始按新偏好评估，不会批量改旧标题。长度针对正文，日期前缀、分类标签和模板分隔符另计。界面语言和标题语言独立；长度、模型来源和界面语言在「更多设置」中。固定模型来源会把两种工具的聊天片段发给同一服务。服务不可用时不调用另一家模型。
+自定义格式可选中点、括号、倒序、仅主题、分类、日期或实际成果。没有可核实的成果时，不会把计划写成已完成。
+
+- **本地提取**从明确的任务里取词，不翻译，不额外请求模型。适合「检查登录页布局」这样的直接指令。
+- **AI 智能命名**结合提问和回答，默认跟随当前工具，也能指定 Claude 或 Codex。使用本机对应 CLI 已配置的模型和认证，不保证与主会话的模型参数完全相同。
+
+**启用 AI 前请注意：** 原标题、最初可见目标、最近最多五轮问答片段和命名要求可能发送到所选模型并消耗额度。固定模型来源可能跨工具发送内容。若回复仅因本机路径触发筛查，会排除整条回复。筛查不能识别所有隐私，保密对话请使用本地提取。模型不可用时只回退到本地，不切换服务。
+
+在 Orca 面板直接选择样式，长度、模型来源和界面语言在「更多设置」中。界面语言不影响标题语言。更改样式、标题语言或长度后，**已自动管理的会话从下一轮有效问答开始重新评估**，不会批量改写旧历史。长度针对正文，日期、分类和模板分隔符另计。
+
+独立使用时，可让 AI 按 [Skill 指南](skills/wild-session-renamer/SKILL.md)调整偏好。接受上述用量和数据处理后，也可以在独立安装命令后加 `smart`，例如 `node install.mjs install claude smart`。
 
 ## 没有改名怎么办？
 
-1. **用新会话试**：先说「你好」，再发「请帮我检查登录页布局」。仅问候、普通确认、敏感内容或已有手动标题时不改。不会批量接管旧历史。
-2. **看对位置**：Orca 标签不等于 CLI 历史。原生聊天与单窗格终端都支持；机器人主聊天、分屏共享标签、远端、无法确认标题归属的会话跳过。插件独立处理时需要完整首轮。打开「更多设置」看最近处理结果。
-3. **检查安装**：在 Skill 包目录运行 `node install.mjs status claude` 或 `node install.mjs status codex`。检查区分配置、Orca 联动和 Codex 信任。配置齐全不等于宿主已执行；Claude 的界面可能到下次提交或恢复时才刷新。
+1. **用新会话试。** 发「请帮我检查登录页布局」，等回答结束。只说「你好」、普通确认、敏感输入或已有手动标题时会跳过。
+2. **看对位置。** Claude Code 的原生会话名就是 `/rename` 修改的名字，可在 `/resume` 中核对。运行中的界面可能到下次提交或恢复时才刷新。只装 Orca 插件，不能据此判断 CLI 历史已改名。
+3. **检查是否启用。** 在 Skill 包目录运行 `node install.mjs status claude` 或 `node install.mjs status codex`。已配置不等于已触发。Orca 面板的「更多设置」可查看最近处理信息。
+4. **核对范围。** 插件独立处理时需要完整首轮。机器人主聊天、分屏共享标签、远端及无法确认归属的会话会跳过。检测到其他命名工具时会避让。
 
 ## 停用和升级
 
-Orca 关闭总开关。CLI 在安装包目录运行 `node install.mjs uninstall claude` 或 `node install.mjs uninstall codex`，然后重开工具。只移除命名 Hook，保留已有标题、保护记录和 Skill 文件。卸载插件前先停用对应的 Orca 专用 Hook。
+- **停用**：Orca 关闭总开关。独立使用时，在 Skill 包目录运行 `node install.mjs uninstall claude` 或 `node install.mjs uninstall codex`，然后重开工具。会移除命名 Hook，保留历史标题、保护记录和 Skill 文件。卸载插件前先停用对应的 Orca 专用 Hook。
+- **升级**：用新版安装包重跑对应安装命令。独立安装时传入需要保留的偏好。安装器拒绝覆盖陌生或手动改动过的同名副本。旧版 Orca 用户若已启用 AI，升级后新增覆盖的文件夹和终端也会处理问答片段；不希望扩大范围时请先切换为本地提取或关闭总开关。
 
-升级用新版安装包重跑对应安装命令，传入需要保留的偏好。安装器拒绝覆盖陌生或手动改动过的同名副本。旧版迁移、隐私、并发限制及验证范围见[插件说明](plugin/README.md)和 [Skill 指南](skills/wild-session-renamer/SKILL.md)。
-
-[版本说明与验证范围](CHANGELOG.md) · [反馈问题](https://github.com/wildaxiang/wild-session-renamer/issues) · [MIT 许可证](LICENSE)
+[版本说明与校验文件](https://github.com/wildaxiang/wild-session-renamer/releases/tag/v0.7.3) · [验证范围](CHANGELOG.md) · [Orca 详细说明](plugin/README.md) · [反馈问题](https://github.com/wildaxiang/wild-session-renamer/issues) · [MIT 许可证](LICENSE)
