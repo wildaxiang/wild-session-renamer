@@ -2,13 +2,9 @@
 
 第一次只说「你好」也没关系。等聊到正题后，自动为会话生成更好找的标题。安装一次，不需要每轮手动确认。
 
-## 选择下载包
+## 从 GitHub 安装
 
-从仓库首页下载源码即可使用，见[快速开始](README.md#快速开始)。以下文件是预览版的打包产物，供使用发布附件时核对。
-
-- `wild-session-renamer-0.7.3.zip`：完整源码和 Orca 插件，解压后按 README 操作。
-- `wild-session-renamer-skill-0.7.3.zip`：只用 Claude Code 或 Codex 的用户选这个。解压后进入含 `install.mjs` 的目录，运行 `node install.mjs install claude` 或 `node install.mjs install codex`。默认本地提取，不额外调用模型。Codex 需要在 `/hooks` 确认信任。
-- `SHA256SUMS.txt`：两个压缩包的校验值。
+把[仓库地址](https://github.com/wildaxiang/wild-session-renamer)和[快速开始](README.md#快速开始)中的指令发给 AI，或直接克隆仓库。独立 Skill 使用 `skills/wild-session-renamer` 目录中的 `install.mjs`，Orca 插件从仓库根目录安装。Codex 首次使用需本人在 `/hooks` 核对并信任三条命令。
 
 ## 0.7.3 修复
 
@@ -32,6 +28,8 @@
 - 本地提取也能处理先介绍背景、再提出具体任务的请求。支持五种界面语言和固定括号等组合格式。
 
 ## 验证和边界
+
+从公开仓库获取源码，在未接入 Orca 的隔离环境中验证了两端的独立安装、重复安装、状态检查和停用。Claude Code 实际触发了自动命名，验证了问候、转题、手动改名保护和历史读回。
 
 在 macOS 上使用真实 Claude Code 2.1.358、官方 SDK 和隔离的本地模拟模型，在同一条 Orca 终端会话中依次切换 5 种预设和 7 种自定义格式，逐次核对了会话历史和标签。运行中界面可能到下次提交或恢复时才刷新。Codex CLI 0.180.0 使用真实持久化线程和模拟 Hook 输入，未验证宿主自动派发全流程。未以真实付费模型衡量标题质量，其他平台未经完整验证。
 

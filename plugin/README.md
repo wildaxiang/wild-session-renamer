@@ -4,7 +4,7 @@
 
 ## 安装与卸载
 
-1. 使用不含 `node_modules` 的完整[仓库根目录](../)，不是 `plugin/` 子目录。先核对[清单](../orca-plugin.json)、[面板](../src/panel.tsx)、[后台](../src/worker.ts)、[自动控制器](../src/automatic.ts)和[共享命名规则](../skills/wild-session-renamer/scripts/naming.mjs)。不要将插件包里的 Skill 子目录直接用作 CLI 安装目录。
+1. 使用不含 `node_modules` 的完整[仓库根目录](../)，不是 `plugin/` 子目录。先核对[清单](../orca-plugin.json)、[面板](../src/panel.tsx)、[后台](../src/worker.ts)、[自动控制器](../src/automatic.ts)和[共享命名规则](../skills/wild-session-renamer/scripts/naming.mjs)。不要在仓库中直接安装运行依赖，配套安装器会准备独立副本。
 2. 在根目录运行 `orca plugin inspect . --json`。权限包括 `settings:own`（保存偏好）、`agent:read`（监听状态）与 `storage:own`（记录会话归属、去重及手动保护）。`trusted-worker` 以本机用户身份运行，能启动 CLI，权限清单不是完整的沙箱。
 3. 运行 `orca plugin install "$PWD" --json`。`approval_required` 表示尚未安装。仅在信任源码和权限时使用 Orca 针对该副本返回的审批命令。代码、版本或权限变动后不要复用旧指纹。
 4. 在有工作区的窗口打开「会话自动命名」面板。也可用 `orca plugin list --json` 查实际标识，将 `orca plugin open <插件标识> --panel session-title` 中的占位符换成该标识。检查没有其他机制在修改原生聊天，再启用自动开关。旧版的「启用标题建议」不会自动打开它。
@@ -26,7 +26,7 @@ Orca 的插件设置页只保留自动命名总开关。首次安装从右侧「
 
 总开关统一管理本机原生聊天、文件夹和单窗格终端。升级会保留原有总开关和命名偏好，不再单独询问范围。若当前使用 AI，新增场景的对话片段也会交给所选模型；可在升级前关闭总开关或选择本地提取。只需标签时，不必安装新 Hook；有其他命名 Hook 时会避让。自动标签只接管有完整首轮、标题为空或等于首句的新终端，标题来源不明时跳过。
 
-若希望 CLI 历史也使用面板选定的格式，先打开插件的自动命名总开关，再进入解压后的[独立 Skill](../README.md#快速开始) 目录。运行 `node install.mjs install claude orca` 或 `node install.mjs install codex orca`。安装器先检查连接，再准备依赖和私有备份。Codex 在 `/hooks` 信任三条命令。重新启动工具并新建终端。`orca` 模式不接管独立终端。已有其他命名 Hook 时不叠装。执行 `node install.mjs status claude` 或 `status codex` 检查联动状态；停用则运行 `node install.mjs uninstall claude` 或 `uninstall codex`。
+若希望 CLI 历史也使用面板选定的格式，先打开插件的自动命名总开关，再进入同一仓库的 [Skill 目录](../skills/wild-session-renamer/)。运行 `node install.mjs install claude orca` 或 `node install.mjs install codex orca`。安装器先检查连接，再准备依赖和私有备份。Codex 在 `/hooks` 信任三条命令。重新启动工具并新建终端。`orca` 模式不接管独立终端。已有其他命名 Hook 时不叠装。执行 `node install.mjs status claude` 或 `status codex` 检查联动状态；停用则运行 `node install.mjs uninstall claude` 或 `uninstall codex`。
 
 配套 Hook 使用宿主给出的原生会话 ID，不拿 Orca ID、标题或时间猜测历史。它按终端句柄和工作区找到唯一的本机单窗格标签，交叉核对最新用户输入，按面板偏好生成一次，再分别写回并读回工具历史和标签。两项不是原子操作，发生部分成功时停止该会话的自动写入。插件停用、总开关关闭、命令不受信任或版本不兼容时，配套同步不可用。面板将命名偏好写到用户私有的 `~/.config/wild-session-renamer/orca.json`，用于同机协作，可能含自定义要求，不含聊天正文。停用前先关闭自动命名；卸载插件不会删除独立安装的 Hook 和偏好副本。
 

@@ -15,11 +15,14 @@ description: 安装、调整、检查或停用 Claude Code 和 Codex 的自动�
 - 独立 Claude Code 或 Codex：不需要 Orca。对应参数为 `claude` 或 `codex`。独立安装检测到已连接的 Orca 面板后，Orca 内跟随插件偏好。
 - 只需要同步 Orca 终端的 CLI 历史与标签：插件面板开启自动命名后，为对应宿主运行 `install claude orca` 或 `install codex orca`，不接管独立终端。
 
-确认允许修改用户级配置。Claude 使用 `~/.claude/settings.json`（或 `CLAUDE_CONFIG_DIR`）及其 `skills/wild-session-renamer`，需要 npm 安装锁定版本的 SDK。Codex 使用 `~/.codex/hooks.json`（或 `CODEX_HOME`）和 `~/.agents/skills/wild-session-renamer`。需要 Node.js 22+。先核实下载来源，勿在插件包内直接安装依赖。
+确认允许修改用户级配置。Claude 使用 `~/.claude/settings.json`（或 `CLAUDE_CONFIG_DIR`）及其 `skills/wild-session-renamer`，需要 npm 安装锁定版本的 SDK。Codex 使用 `~/.codex/hooks.json`（或 `CODEX_HOME`）和 `~/.agents/skills/wild-session-renamer`。需要 Node.js 22+。先核对仓库来源和安装脚本，勿在源码目录中直接安装依赖。
 
-在解压后包含本文件的目录运行，或将 `$skill` 设为已核对的 Skill 绝对路径；不假设该环境变量存在。按当前工具只选一行：
+从 https://github.com/wildaxiang/wild-session-renamer 获取源码。已有干净副本就复用，否则克隆到新的临时目录，不覆盖同名目录。进入仓库的 `skills/wild-session-renamer` 目录，确认有本文件和 `install.mjs`。不要预先复制到用户的技能目录。
+
+先设置 `skill`，再按当前工具只选一条安装命令：
 
 ```sh
+skill="$PWD"
 node "$skill/install.mjs" install claude
 node "$skill/install.mjs" install codex
 ```
@@ -53,7 +56,7 @@ node "$skill/scripts/setup.mjs" preview codex '{"method":"smart","language":"zh"
 
 ## 升级与停用
 
-- 用新包重新运行对应安装命令。已识别的旧副本会另行保留。旧首轮 Hook 须先核对并卸载，旧版自由输入和变量格式仅兼容，不作为新用户入口。
+- 从同一仓库获取新版源码，在新版 Skill 目录重新运行对应安装命令。已识别的旧副本会另行保留。旧首轮 Hook 须先核对并卸载，旧版自由输入和变量格式仅兼容，不作为新用户入口。
 - 仅在用户明确同意、确认备份且原脚本命令精确匹配时，才使用 `node "$skill/install.mjs" install claude orca --route-legacy` 分流。旧 Claude 个人脚本在 Orca 外继续运行。0.6.0 迁移空档可原地修复；首次联动前保留旧方案，已明确停用后不重新唤醒旧方案。
 - 运行 `node "$skill/install.mjs" uninstall claude` 或 `uninstall codex` 并重开宿主。会还原识别出的旧分流命令，保留无关配置、原有标题及手动保护状态。0.6.0 的手工安装副本可使用其 `scripts/setup.mjs` 停用。不要删除未经确认的文件。
 
